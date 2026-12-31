@@ -669,6 +669,7 @@
     const jornada = jornadasSkynet.find((j) => j.id === id);
     cont.innerHTML = `
       <p class="resultados-todos-hint">Skynet calcula los goles que espera de cada equipo según su ataque, su defensa y quién juega en casa. No sabe de lesiones ni de rotaciones.</p>
+      ${htmlMarcadorSkynet(partidos)}
       <div class="skynet-lista">${partidos.map((p) => htmlPartidoSkynet(jornada, p)).join('')}</div>`;
   }
 
@@ -706,11 +707,43 @@
     return causas.map((c) => c.replace(/\.\.$/, '.')); // "RACING S.."
   }
 
-  // Casillas con el porcentaje de cada opcion; la elegida, en verde.
+  // Casillas con el porcentaje de cada opcion; la elegida, en verde. Con
+  // resultado (salio), se marca la que salio y, si fallo, la elegida en rojo.
   // opciones: [[valor, texto]...]
-  function htmlCasillasSkynet(porcentajes, opciones, elegido) {
-    return `<div class="skynet-casillas">${opciones.map(([valor, texto], i) => `
-      <div class="${valor === elegido ? 'elegida' : ''}"><small title="${escapeHtml(texto)}">${escapeHtml(texto)}</small><b>${porcentajes[i]}<i>%</i></b></div>`).join('')}</div>`;
+  function htmlCasillasSkynet(porcentajes, opciones, elegido, salio) {
+    return `<div class="skynet-casillas">${opciones.map(([valor, texto], i) => {
+      let clase = valor === elegido ? 'elegida' : '';
+      let nota = '';
+      if (salio) {
+        if (valor === salio) {
+          if (valor !== elegido) clase = 'salio';
+          nota = '✓ salió';
+        } else if (valor === elegido) {
+          clase = 'fallada';
+          nota = '✗ falló';
+        }
+      }
+      return `<div class="${clase}"><small title="${escapeHtml(texto)}">${escapeHtml(texto)}</small><b>${porcentajes[i]}<i>%</i></b>${nota ? `<em>${nota}</em>` : ''}</div>`;
+    }).join('')}</div>`;
+  }
+
+  // "7 de 11 aciertos" y un cuadrito por partido (el Pleno al 15 no cuenta).
+  // No sale hasta que hay algun resultado.
+  function htmlMarcadorSkynet(partidos) {
+    const filas = partidos.filter((p) => !p.es_pleno).map((p) => ({ orden: p.orden, acierto: esAcierto(p, p.skynet) }));
+    const jugados = filas.filter((x) => x.acierto !== null).length;
+    if (!jugados) return '';
+    const faltan = filas.length - jugados;
+    const texto = faltan ? `aciertos de Skynet, ${faltan === 1 ? 'falta 1 partido' : `faltan ${faltan} partidos`}` : 'aciertos de Skynet';
+    return `
+      <div class="skynet-marcador">
+        <b>${filas.filter((x) => x.acierto).length} de ${jugados}</b>
+        <span>${texto}</span>
+        <span class="skynet-puntos">${filas.map((x) => {
+          const [clase, titulo] = x.acierto === null ? ['', 'sin resultado'] : x.acierto ? ['bien', 'acertado'] : ['mal', 'fallado'];
+          return `<i class="${clase}" title="Partido ${x.orden}: ${titulo}">${x.orden}</i>`;
+        }).join('')}</span>
+      </div>`;
   }
 
   function htmlPartidoSkynet(jornada, p) {
@@ -718,17 +751,18 @@
     const acierto = esAcierto(p, p.skynet);
     const signos = [['1', `1 · ${p.equipo_local}`], ['X', 'X · Empate'], ['2', `2 · ${p.equipo_visitante}`]];
     const goles = [['0', '0 goles'], ['1', '1 gol'], ['2', '2 goles'], ['M', 'M · 3 o más']];
+    const salioPleno = (p.es_pleno && categoriaPleno(p.resultado) || '').split('-');
     const casillas = p.es_pleno
       ? [[p.equipo_local, info.golesLocal], [p.equipo_visitante, info.golesVisitante]].map(([equipo, valores], i) =>
-        `<p class="skynet-equipo">${escapeHtml(equipo)}</p>${htmlCasillasSkynet(valores, goles, p.skynet.split('-')[i])}`).join('')
-      : htmlCasillasSkynet(info.prob, signos, p.skynet);
+        `<p class="skynet-equipo">${escapeHtml(equipo)}</p>${htmlCasillasSkynet(valores, goles, p.skynet.split('-')[i], salioPleno[i])}`).join('')
+      : htmlCasillasSkynet(info.prob, signos, p.skynet, p.resultado);
     return `
       <article class="skynet-partido">
         <header>
           <span class="skynet-signo${acierto === true ? ' acierto' : acierto === false ? ' fallo' : ''}">${escapeHtml(p.skynet)}</span>
           <strong>${p.es_pleno ? 'Pleno al 15: ' : `${p.orden}. `}${escapeHtml(p.equipo_local)} - ${escapeHtml(p.equipo_visitante)}</strong>
           ${htmlHorario(jornada, p, 'span')}
-          ${p.resultado ? `<span class="skynet-resultado">Resultado: ${escapeHtml(p.resultado)}</span>` : ''}
+          ${p.es_pleno && p.resultado ? `<span class="skynet-resultado">Resultado: ${escapeHtml(p.resultado)}</span>` : ''}
         </header>
         ${casillas}
         <ul>${causasSkynet(p).map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ul>

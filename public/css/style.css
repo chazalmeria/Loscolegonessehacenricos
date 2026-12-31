@@ -591,6 +591,15 @@ span.col-horario.jugando { padding: .15rem .5rem; border-radius: 4px; }
 .skynet-casillas b { font-size: 1.6rem; line-height: 1.2; }
 .skynet-casillas i { font-style: normal; font-size: .9rem; }
 .skynet-casillas .elegida { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.skynet-casillas em { display: block; font-style: normal; font-size: .74rem; font-weight: 700; }
+.skynet-casillas .fallada { background: var(--fail-bg); border-color: var(--danger); color: var(--danger); }
+.skynet-casillas .salio { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); color: var(--primary-text); }
+.skynet-marcador { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; margin-top: 1rem; padding: .7rem 1rem; background: var(--bg-alt); border-radius: 12px; }
+.skynet-marcador b { font-size: 1.6rem; color: var(--primary-text); }
+.skynet-puntos { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.skynet-puntos i { width: 22px; height: 22px; line-height: 20px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text-dim); text-align: center; font-style: normal; font-size: .72rem; font-weight: 700; }
+.skynet-puntos .bien { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.skynet-puntos .mal { background: var(--fail-bg); border-color: var(--fail-bg); color: var(--danger); }
 .skynet-equipo { margin: .6rem 0 .3rem; font-size: .85rem; font-weight: 700; }
 .skynet-partido ul { margin: .6rem 0 0; padding-left: 1.1rem; font-size: .88rem; }
 .resultados-todos-tabla td.col-skynet { font-weight: 700; }
