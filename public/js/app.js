@@ -77,6 +77,7 @@
   $('#btn-logout').addEventListener('click', async () => {
     await api('/api/auth/logout', { method: 'POST' });
     currentUser = null;
+    skynetDescubierto.clear();
     detenerSondeoChat();
     $('#login-password').value = '';
     showScreen('portada');
@@ -520,9 +521,86 @@
   const editandoDefinitivo = new Set(); // jornadas editando solo la casilla "Pleno al 15 definitivo"
   const editandoPremios = new Set(); // jornadas con "Poner premios" abierto
 
+  // ---------- SKYNET (columna tapada hasta que cada uno la descubre) ----------
+  // Lo descubierto se recuerda en este navegador, por usuario y jornada.
+  const skynetDescubierto = new Map(); // jornada id -> { partido id: pronostico }
+  const claveSkynet = (jornadaId) => `skynet:${currentUser}:${jornadaId}`;
+
+  function skynetVisto(jornadaId) {
+    try { return localStorage.getItem(claveSkynet(jornadaId)) === '1'; } catch (e) { return false; }
+  }
+
+  async function pedirSkynet(jornadaId) {
+    const { skynet } = await api(`/api/jornada/${jornadaId}/skynet`);
+    skynetDescubierto.set(jornadaId, skynet);
+  }
+
+  async function alternarSkynet(jornadaId) {
+    try {
+      if (skynetDescubierto.has(jornadaId)) {
+        skynetDescubierto.delete(jornadaId);
+        try { localStorage.removeItem(claveSkynet(jornadaId)); } catch (e) { /* sin almacenamiento */ }
+      } else {
+        await pedirSkynet(jornadaId);
+        try { localStorage.setItem(claveSkynet(jornadaId), '1'); } catch (e) { /* sin almacenamiento */ }
+      }
+    } catch (err) {
+      alert(err.message);
+      return;
+    }
+    pintarCeldasSkynet(jornadaId);
+  }
+
+  function htmlCabeceraSkynet(jornadaId) {
+    return `<th class="col-skynet">Skynet<button type="button" class="btn-link" data-accion="skynet">${skynetDescubierto.has(jornadaId) ? 'Tapar' : 'Descubrir'}</button></th>`;
+  }
+
+  // Contenido y clase de una celda de Skynet (sirve para pintarla y repintarla)
+  function datosCeldaSkynet(jornadaId, p) {
+    const visto = skynetDescubierto.get(jornadaId);
+    if (!visto) return { clase: 'tapada', texto: '?' };
+    const valor = visto[p.id];
+    const acierto = valor ? esAcierto(p, valor) : null;
+    return { clase: acierto === true ? 'acierto' : acierto === false ? 'fallo' : '', texto: valor || '—' };
+  }
+
+  function htmlCeldaSkynet(jornadaId, p, etiqueta = 'td') {
+    const { clase, texto } = datosCeldaSkynet(jornadaId, p);
+    return `<${etiqueta} class="col-skynet ${clase}" data-skynet-partido="${p.id}">${escapeHtml(texto)}</${etiqueta}>`;
+  }
+
+  // Repinta solo las celdas de Skynet, para no perder pronosticos sin guardar
+  function pintarCeldasSkynet(jornadaId) {
+    const datos = bloquesJornada.get(jornadaId) || jornadasHistorial.get(jornadaId);
+    if (!datos) return;
+    $$(`.jornada-bloque[data-jornada-id="${jornadaId}"]`).forEach((bloque) => {
+      bloque.querySelectorAll('[data-accion="skynet"]').forEach((b) => {
+        b.textContent = skynetDescubierto.has(jornadaId) ? 'Tapar' : 'Descubrir';
+      });
+      bloque.querySelectorAll('[data-skynet-partido]').forEach((celda) => {
+        const p = datos.partidos.find((x) => x.id === Number(celda.dataset.skynetPartido));
+        const { clase, texto } = datosCeldaSkynet(jornadaId, p);
+        celda.className = `col-skynet ${clase}`;
+        celda.textContent = texto;
+      });
+      const total = bloque.querySelector('[data-skynet-total]');
+      if (total) total.textContent = totalSkynet(jornadaId, datos.partidos);
+    });
+  }
+
+  function totalSkynet(jornadaId, partidos) {
+    const visto = skynetDescubierto.get(jornadaId);
+    if (!visto) return '?';
+    const comprobados = partidos.filter((p) => !p.es_pleno).map((p) => esAcierto(p, visto[p.id])).filter((a) => a !== null);
+    return `${comprobados.filter(Boolean).length}/${comprobados.length}`;
+  }
+
   async function cargarJornada() {
     try {
       const data = await api('/api/jornada/current');
+      await Promise.all((data.jornadas || [])
+        .filter((j) => j.hay_skynet && skynetVisto(j.jornada.id))
+        .map((j) => pedirSkynet(j.jornada.id).catch(() => {})));
       usuariosJornada = data.usuarios || [];
       const jornadas = data.jornadas || [];
       const manuales = jornadas.filter((j) => j.jornada.manual);
@@ -545,8 +623,8 @@
       : `Jornada ${escapeHtml(j.numero)}${j.temporada ? ` (${escapeHtml(j.temporada)})` : ''}`;
   }
 
-  function htmlBloqueJornada({ jornada: datosJornada, partidos, estado, premios, premios_usuario: premiosUsuario }) {
-    const jornada = { ...datosJornada, premios: premios || [], premios_usuario: premiosUsuario || {} };
+  function htmlBloqueJornada({ jornada: datosJornada, partidos, estado, premios, premios_usuario: premiosUsuario, hay_skynet: haySkynet }) {
+    const jornada = { ...datosJornada, hay_skynet: haySkynet, premios: premios || [], premios_usuario: premiosUsuario || {} };
     bloquesJornada.set(jornada.id, { jornada, partidos, estado, usuarios: usuariosJornada });
 
     // Jornada en juego: ya salio la siguiente, asi que solo se ve lo que puso
@@ -564,13 +642,19 @@
       `;
     }
 
+    // Dia y hora ("S 18:30"); las jornadas creadas a mano no lo tienen
+    const conHorario = partidos.some((p) => p.dia || p.hora);
+    const htmlHorario = (p) => escapeHtml([p.dia, p.hora].filter(Boolean).join(' '));
+
     const filas = partidos.filter((p) => !p.es_pleno).map((p) => `
       <tr>
         <td>${p.orden}</td>
         <td>${escapeHtml(p.equipo_local)} - ${escapeHtml(p.equipo_visitante)}</td>
+        ${conHorario ? `<td class="col-horario">${htmlHorario(p)}</td>` : ''}
         ${['1', 'X', '2'].map((v) => `
           <td><input type="radio" name="partido-${p.id}" value="${v}" ${p.mi_pronostico === v ? 'checked' : ''} /></td>
         `).join('')}
+        ${haySkynet ? htmlCeldaSkynet(jornada.id, p) : ''}
       </tr>
     `).join('');
 
@@ -585,6 +669,8 @@
           -
           ${htmlSelectGoles('data-goles', 'visitante', gv, `Goles ${pleno.equipo_visitante}`)}
           ${escapeHtml(pleno.equipo_visitante)}
+          ${conHorario ? `<span class="col-horario">${htmlHorario(pleno)}</span>` : ''}
+          ${haySkynet ? `<span class="pleno-skynet">Skynet: ${htmlCeldaSkynet(jornada.id, pleno, 'span')}</span>` : ''}
         </div>
       `;
     }
@@ -601,7 +687,7 @@
         </div>
         <table class="jornada-tabla">
           <thead>
-            <tr><th>#</th><th>Partido</th><th>1</th><th>X</th><th>2</th></tr>
+            <tr><th>#</th><th>Partido</th>${conHorario ? '<th>Día</th>' : ''}<th>1</th><th>X</th><th>2</th>${haySkynet ? htmlCabeceraSkynet(jornada.id) : ''}</tr>
           </thead>
           <tbody>${filas}</tbody>
         </table>
@@ -628,6 +714,8 @@
       editandoDefinitivo: editandoDefinitivo.has(jornada.id),
       conColumnaResultado: editable || !jornada.manual || partidos.some((p) => p.resultado),
       jornadaPremios: jornada,
+      // En la jornada abierta Skynet ya sale en la tabla de rellenar
+      skynetId: jornada.hay_skynet && (jornada.en_juego || jornadasHistorial.has(jornada.id)) ? jornada.id : null,
     });
 
     let hint = 'Lo que ha puesto cada uno. En verde los aciertos y en rojo los fallos, según se van conociendo los resultados.';
@@ -725,6 +813,7 @@
     const bloque = boton.closest('.jornada-bloque');
     const jornadaId = Number(bloque.dataset.jornadaId);
     const accion = boton.dataset.accion;
+    if (accion === 'skynet') await alternarSkynet(jornadaId);
     if (accion === 'guardar') await guardarPronosticos(bloque, jornadaId);
     if (accion === 'archivar') await archivarJornada(bloque, jornadaId);
     await accionResultados(accion, bloque, jornadaId);
@@ -1162,7 +1251,7 @@
     }
   }
 
-  function htmlTablaResultados(usuarios, partidos, { conColumnaResultado = true, editable = false, plenoDefinitivo = null, editandoDefinitivo = false, jornadaPremios = null } = {}) {
+  function htmlTablaResultados(usuarios, partidos, { conColumnaResultado = true, editable = false, plenoDefinitivo = null, editandoDefinitivo = false, skynetId = null, jornadaPremios = null } = {}) {
     // El Pleno al 15 de cada uno se ve en la tabla pero no suma: solo cuentan los 14
     const aciertos = Object.fromEntries(usuarios.map((u) => [u, 0]));
     const normales = partidos.filter((p) => !p.es_pleno);
@@ -1173,6 +1262,7 @@
         <th>Partido</th>
         ${conColumnaResultado ? `<th class="col-resultado">Resultado</th>` : ""}
         ${usuarios.map((u) => `<th>${escapeHtml(u)}</th>`).join('')}
+        ${skynetId ? htmlCabeceraSkynet(skynetId) : ''}
       </tr>
     `;
 
@@ -1187,7 +1277,7 @@
         const clase = acierto === true ? 'acierto' : acierto === false ? 'fallo' : 'valor-relleno';
         return `<td class="${clase}">${escapeHtml(valor)}</td>`;
       }).join('');
-      const fila = `<tr><td>${etiqueta}</td>${resultado}${celdas}</tr>`;
+      const fila = `<tr><td>${etiqueta}</td>${resultado}${celdas}${skynetId ? htmlCeldaSkynet(skynetId, p) : ''}</tr>`;
       return p.es_pleno
         ? fila + htmlFilaPlenoDefinitivo(p, plenoDefinitivo, usuarios, { conColumnaResultado, editable, editandoDefinitivo })
         : fila;
@@ -1198,6 +1288,7 @@
         <td>Aciertos</td>
         <td class="col-resultado">${conResultado}/${normales.length}</td>
         ${usuarios.map((u) => `<td>${aciertos[u]}/${conResultado}</td>`).join('')}
+        ${skynetId ? `<td data-skynet-total>${totalSkynet(skynetId, partidos)}</td>` : ''}
       </tr>
       ${jornadaPremios ? htmlFilaPremio(usuarios, partidos, jornadaPremios, conColumnaResultado) : ''}
     `;
@@ -1223,8 +1314,11 @@
       }
 
       jornadas.forEach((j) => {
-        const jornada = { ...j, id: j.jornada_id };
+        const jornada = { ...j, id: j.jornada_id, hay_skynet: j.partidos.some((p) => p.skynet) };
         jornadasHistorial.set(jornada.id, { jornada, partidos: j.partidos, usuarios });
+        if (jornada.hay_skynet && skynetVisto(jornada.id)) {
+          skynetDescubierto.set(jornada.id, Object.fromEntries(j.partidos.map((p) => [p.id, p.skynet])));
+        }
       });
 
       const inicial = jornadasHistorial.has(seleccionarId) ? seleccionarId : jornadas[0].jornada_id;
@@ -1256,7 +1350,10 @@
 
     cont.innerHTML = `
       <section class="jornada-bloque" data-jornada-id="${datos.jornada.id}">
-        <h3 class="jornada-bloque-titulo">${tituloJornada(datos.jornada)}</h3>
+        <div class="tab-header-row">
+          <h3 class="jornada-bloque-titulo">${tituloJornada(datos.jornada)}</h3>
+          ${currentUser === 'Paquero' ? '<button type="button" class="btn btn-ghost btn-small btn-eliminar" data-accion="eliminar-jornada">Eliminar jornada</button>' : ''}
+        </div>
         ${htmlResultadosDeTodos(datos.jornada, datos.partidos, datos.usuarios)}
       </section>
     `;
@@ -1266,8 +1363,24 @@
     const boton = e.target.closest('[data-accion]');
     if (!boton) return;
     const bloque = boton.closest('.jornada-bloque');
-    await accionResultados(boton.dataset.accion, bloque, Number(bloque.dataset.jornadaId));
+    const jornadaId = Number(bloque.dataset.jornadaId);
+    if (boton.dataset.accion === 'skynet') await alternarSkynet(jornadaId);
+    if (boton.dataset.accion === 'eliminar-jornada') await eliminarJornada(bloque, jornadaId);
+    await accionResultados(boton.dataset.accion, bloque, jornadaId);
   });
+
+  // Solo Paquero (el servidor tambien lo comprueba)
+  async function eliminarJornada(bloque, jornadaId) {
+    const titulo = bloque.querySelector('.jornada-bloque-titulo').textContent.trim();
+    if (!confirm(`¿Eliminar "${titulo}" para siempre? Se borran sus pronósticos, resultados y premios, y dejará de contar en Estadísticas y Rankings. No se puede deshacer.`)) return;
+    try {
+      await api(`/api/historial/${jornadaId}`, { method: 'DELETE' });
+    } catch (err) {
+      alert(err.message);
+      return;
+    }
+    await cargarHistorial();
+  }
 
   // ---------- ECONOMIA (saldo de cada uno en el bote comun, a mano) ----------
   let datosEconomia = null;
@@ -1445,6 +1558,7 @@
     ['sin', 'Sin clasificar'],
   ];
   const POCOS_DATOS = 10; // por debajo, el % se marca como poco fiable
+  const SKYNET = 'Skynet';
   let datosEstadisticas = null;
   let estadisticasFiltro = 'grupo'; // 'grupo' o un usuario
 
@@ -1466,10 +1580,14 @@
         const comp = p.competicion || 'sin';
         const c = (res[comp] = res[comp] || {
           total: { aciertos: 0, n: 0 },
-          porUsuario: Object.fromEntries(usuarios.map((u) => [u, { aciertos: 0, n: 0 }])),
+          porUsuario: Object.fromEntries([...usuarios, SKYNET].map((u) => [u, { aciertos: 0, n: 0 }])),
           partidos: 0,
         });
         c.partidos++;
+        // Skynet lleva su cuenta aparte: no suma en el total del grupo
+        const aciertoSkynet = esAcierto(p, p.skynet);
+        if (aciertoSkynet !== null) c.porUsuario[SKYNET].n++;
+        if (aciertoSkynet) c.porUsuario[SKYNET].aciertos++;
         for (const u of usuarios) {
           const acierto = esAcierto(p, p.predicciones && p.predicciones[u]);
           if (acierto === null) continue;
@@ -1496,7 +1614,7 @@
       cont.innerHTML = '<div class="empty-state"><p>Todavía no hay partidos con resultado en el Historial.</p></div>';
       return;
     }
-    if (estadisticasFiltro !== 'grupo' && !usuarios.includes(estadisticasFiltro)) estadisticasFiltro = 'grupo';
+    if (estadisticasFiltro !== 'grupo' && estadisticasFiltro !== SKYNET && !usuarios.includes(estadisticasFiltro)) estadisticasFiltro = 'grupo';
 
     const datoDe = (k) => (estadisticasFiltro === 'grupo' ? stats[k].total : stats[k].porUsuario[estadisticasFiltro]);
     const global = comps.reduce((a, [k]) => ({ aciertos: a.aciertos + datoDe(k).aciertos, n: a.n + datoDe(k).n }), { aciertos: 0, n: 0 });
@@ -1508,7 +1626,7 @@
 
     const tiles = `
       <div class="stats-tiles">
-        <div class="stats-tile"><span class="stats-tile-label">Acierto global ${quien}</span><span class="stats-tile-valor">${pct(global) ?? '—'}%</span><span class="stats-tile-sub">${global.aciertos} de ${global.n} pronósticos</span></div>
+        <div class="stats-tile"><span class="stats-tile-label">Acierto global ${quien}</span><span class="stats-tile-valor">${pct(global) === null ? '—' : `${pct(global)}%`}</span><span class="stats-tile-sub">${global.aciertos} de ${global.n} pronósticos</span></div>
         ${mejor ? `<div class="stats-tile"><span class="stats-tile-label">Donde mejor ${estadisticasFiltro === 'grupo' ? 'se nos da' : 'se le da'}</span><span class="stats-tile-valor">${mejor[1]}</span><span class="stats-tile-sub">${pct(datoDe(mejor[0]))}% de acierto</span></div>` : ''}
         ${peor ? `<div class="stats-tile"><span class="stats-tile-label">Donde peor</span><span class="stats-tile-valor">${peor[1]}</span><span class="stats-tile-sub">${pct(datoDe(peor[0]))}% de acierto</span></div>` : ''}
       </div>
@@ -1516,7 +1634,7 @@
 
     const filtros = `
       <div class="user-tabs stats-filtro" role="tablist">
-        ${['grupo', ...usuarios].map((u) => `<button type="button" data-filtro="${escapeHtml(u)}" class="${u === estadisticasFiltro ? 'active' : ''}">${u === 'grupo' ? 'Todo el grupo' : escapeHtml(u)}</button>`).join('')}
+        ${['grupo', ...usuarios, SKYNET].map((u) => `<button type="button" data-filtro="${escapeHtml(u)}" class="${u === estadisticasFiltro ? 'active' : ''}">${u === 'grupo' ? 'Todo el grupo' : escapeHtml(u)}</button>`).join('')}
       </div>
     `;
 
@@ -1549,6 +1667,7 @@
           <th scope="row">${nombre}<small>${stats[k].partidos} partidos</small></th>
           ${usuarios.map((u) => celda(stats[k].porUsuario[u])).join('')}
           ${celda(stats[k].total)}
+          ${celda(stats[k].porUsuario[SKYNET])}
           <td class="stats-rey">${reyes.length && reyes.length < usuarios.length ? `👑 ${reyes.map(escapeHtml).join(', ')}` : ''}</td>
         </tr>
       `;
@@ -1566,7 +1685,7 @@
         <h3>Cada uno en cada competición</h3>
         <div class="resultados-todos-tabla-scroll">
           <table class="stats-tabla">
-            <thead><tr><th>Competición</th>${usuarios.map((u) => `<th>${escapeHtml(u)}</th>`).join('')}<th>Grupo</th><th>Mejor</th></tr></thead>
+            <thead><tr><th>Competición</th>${usuarios.map((u) => `<th>${escapeHtml(u)}</th>`).join('')}<th>Grupo</th><th>Skynet</th><th>Mejor</th></tr></thead>
             <tbody>${filasTabla}</tbody>
           </table>
         </div>

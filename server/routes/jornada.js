@@ -65,8 +65,11 @@ router.get('/current', requireAuth, async (req, res, next) => {
         jornada: { ...jornada, manual: !!jornada.manual, en_juego: !!jornada.en_juego },
         partidos: partidos.map((p) => {
           const predicciones = prediccionesDeTodos[p.id] || {};
-          return { ...p, mi_pronostico: predicciones[req.username] || '', predicciones };
+          // El pronostico de Skynet no se manda: se pide aparte al descubrirlo
+          const { skynet, ...datos } = p;
+          return { ...datos, mi_pronostico: predicciones[req.username] || '', predicciones };
         }),
+        hay_skynet: partidos.some((p) => p.skynet),
         estado: estadoDeTodos(partidos, prediccionesDeTodos),
         premios: await premios.getPremios(jornada.id),
         premios_usuario: await premios.getPremiosUsuario(jornada.id),
@@ -74,6 +77,16 @@ router.get('/current', requireAuth, async (req, res, next) => {
     }
 
     res.json({ usuarios: USERS, jornadas });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Pronosticos de Skynet de una jornada: { partido_id: pronostico }
+router.get('/:id/skynet', requireAuth, async (req, res, next) => {
+  try {
+    const partidos = await getPartidos(Number(req.params.id));
+    res.json({ skynet: Object.fromEntries(partidos.filter((p) => p.skynet).map((p) => [p.id, p.skynet])) });
   } catch (err) {
     next(err);
   }

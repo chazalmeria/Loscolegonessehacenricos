@@ -73,11 +73,40 @@ router.get('/', requireAuth, async (req, res, next) => {
         competicion: p.competicion || null,
         resultado: p.resultado || null,
         resultado_manual: !!p.resultado_manual,
+        skynet: p.skynet || null,
         predicciones: prediccionesPorPartido[p.id] || {},
       })),
     }));
 
     res.json({ usuarios: USERS, jornadas });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Eliminar del todo una jornada del Historial: solo Paquero
+const PUEDE_ELIMINAR = 'Paquero';
+
+router.delete('/:id', requireAuth, async (req, res, next) => {
+  try {
+    if (req.username !== PUEDE_ELIMINAR) {
+      return res.status(403).json({ error: `Solo ${PUEDE_ELIMINAR} puede eliminar jornadas` });
+    }
+    const jornada = await db.get('SELECT id, draw_id FROM jornadas WHERE id = ? AND activa = 0', [Number(req.params.id)]);
+    if (!jornada) return res.status(404).json({ error: 'Esa jornada no está en el Historial' });
+
+    await db.tx(async (t) => {
+      await t.run('DELETE FROM predicciones WHERE partido_id IN (SELECT id FROM partidos WHERE jornada_id = ?)', [jornada.id]);
+      await t.run('DELETE FROM partidos WHERE jornada_id = ?', [jornada.id]);
+      await t.run('DELETE FROM premios WHERE jornada_id = ?', [jornada.id]);
+      await t.run('DELETE FROM premios_usuario WHERE jornada_id = ?', [jornada.id]);
+      await t.run('DELETE FROM jornadas WHERE id = ?', [jornada.id]);
+      // Para que la sincronizacion no la vuelva a crear
+      if (jornada.draw_id) {
+        await t.run("INSERT OR IGNORE INTO meta (clave, valor) VALUES (?, '1')", [`eliminada:${jornada.draw_id}`]);
+      }
+    });
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

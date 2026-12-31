@@ -128,6 +128,11 @@ const MIGRACIONES = [
   'ALTER TABLE users ADD COLUMN avatar_v INTEGER',
   'ALTER TABLE partidos ADD COLUMN division INTEGER',
   'ALTER TABLE partidos ADD COLUMN competicion TEXT',
+  // Dia (V, S, D, L, M, X, J) y hora ("18:30") del partido, segun Losilla
+  'ALTER TABLE partidos ADD COLUMN dia TEXT',
+  'ALTER TABLE partidos ADD COLUMN hora TEXT',
+  // Pronostico de Skynet (ver server/skynet.js)
+  'ALTER TABLE partidos ADD COLUMN skynet TEXT',
   // Evita crear dos veces la misma jornada si dos peticiones sincronizan a la vez
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_jornadas_draw_id ON jornadas(draw_id)',
 ];

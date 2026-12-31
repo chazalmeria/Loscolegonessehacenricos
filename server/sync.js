@@ -14,12 +14,13 @@
 const db = require('./db');
 const losilla = require('./losilla');
 const premios = require('./premios');
+const skynet = require('./skynet');
 
 const INTERVALO_MIN = 30;
 
 async function aplicarResultados(jornadaId, resultado) {
   const partidos = await db.all(
-    'SELECT id, orden, es_pleno, resultado, resultado_manual, competicion FROM partidos WHERE jornada_id = ?',
+    'SELECT id, orden, es_pleno, resultado, resultado_manual, competicion, dia, hora FROM partidos WHERE jornada_id = ?',
     [jornadaId]
   );
   let actualizados = 0;
@@ -29,6 +30,10 @@ async function aplicarResultados(jornadaId, resultado) {
     // Competicion para Estadisticas (las jornadas antiguas no la tenian)
     if (!p.competicion && api.competicion) {
       await db.run('UPDATE partidos SET competicion = ?, division = ? WHERE id = ?', [api.competicion, api.division, p.id]);
+    }
+    // Dia y hora: se actualizan si cambian el horario
+    if ((api.dia && api.dia !== p.dia) || (api.hora && api.hora !== p.hora)) {
+      await db.run('UPDATE partidos SET dia = ?, hora = ? WHERE id = ?', [api.dia || p.dia, api.hora || p.hora, p.id]);
     }
     if (p.resultado_manual) continue; // lo puso alguien a mano: no se pisa
     const valor = p.es_pleno ? api.marcador : api.signo;
@@ -53,9 +58,9 @@ async function crearJornada(resultado, { enJuego = false } = {}) {
     for (const p of resultado.partidos) {
       const esPleno = p.posicion === 15;
       await t.run(
-        `INSERT INTO partidos (jornada_id, orden, equipo_local, equipo_visitante, es_pleno, division, competicion)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [id, esPleno ? 99 : p.posicion, p.local, p.visitante, esPleno ? 1 : 0, p.division, p.competicion]
+        `INSERT INTO partidos (jornada_id, orden, equipo_local, equipo_visitante, es_pleno, division, competicion, dia, hora)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, esPleno ? 99 : p.posicion, p.local, p.visitante, esPleno ? 1 : 0, p.division, p.competicion, p.dia, p.hora]
       );
     }
     return id;
@@ -79,6 +84,11 @@ async function buscarJornada(r) {
   return antigua;
 }
 
+// Jornadas que Paquero ha borrado del Historial: no se vuelven a crear
+async function fueEliminada(drawId) {
+  return !!(await db.get('SELECT 1 AS si FROM meta WHERE clave = ?', [`eliminada:${drawId}`]));
+}
+
 async function sincronizar() {
   const resumen = { jornadaNueva: null, resultadosActualizados: 0, premiosActualizados: 0 };
   const resultados = await losilla.ultimasJornadas(3);
@@ -86,7 +96,7 @@ async function sincronizar() {
 
   // 1. Jornada nueva (la abierta en Losilla, si aun no la tenemos)
   const reciente = resultados[0];
-  if (!(await buscarJornada(reciente))) {
+  if (!(await buscarJornada(reciente)) && !(await fueEliminada(reciente.drawId))) {
     // No pisamos una jornada de la API mas nueva que esta
     const activa = await db.get(
       'SELECT draw_date FROM jornadas WHERE activa = 1 AND manual = 0 ORDER BY id DESC LIMIT 1'
@@ -102,6 +112,19 @@ async function sincronizar() {
     if (!jornada) continue;
     resumen.resultadosActualizados += await aplicarResultados(jornada.id, r);
     if (r.premios.length) resumen.premiosActualizados += await premios.guardarPremiosApi(jornada.id, r.premios);
+  }
+
+  // Skynet: aprende de lo escrutado y pronostica la jornada abierta. Si falla,
+  // el resto de la sincronizacion sigue igual.
+  try {
+    const estado = await skynet.aprenderDe(resultados);
+    const abierta = reciente.cierre && Date.now() < reciente.cierre ? await buscarJornada(reciente) : null;
+    if (abierta) {
+      const probabilidades = await losilla.probabilidades(reciente.codigo).catch(() => []);
+      resumen.skynet = await skynet.pronosticar(abierta.id, reciente, probabilidades, estado);
+    }
+  } catch (err) {
+    console.error('[skynet]', err.message);
   }
 
   // 3. Las jornadas en juego terminadas pasan al Historial

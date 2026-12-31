@@ -33,6 +33,13 @@ function limpiarMarcador(marcador) {
   return m ? `${m[1]}-${m[2]}` : null;
 }
 
+// "SAB" -> "S", "MIE" -> "X"... (null si no lo da)
+const DIAS = { LUN: 'L', MAR: 'M', MIE: 'X', JUE: 'J', VIE: 'V', SAB: 'S', DOM: 'D' };
+function limpiarDia(dia) {
+  const clave = String(dia || '').toUpperCase().normalize('NFD').replace(/[^A-Z]/g, '').slice(0, 3);
+  return DIAS[clave] || null;
+}
+
 // Premios solo cuando la jornada esta escrutada: antes vienen todos a 0.
 // "premio" viene en euros (51595.23).
 function normalizarPremios(d) {
@@ -59,6 +66,9 @@ async function jornada(temporada, numero) {
       marcador: limpiarMarcador(p.resultado),
       division: Number.isFinite(Number(p.division)) ? Number(p.division) : null,
       competicion: clasificar(p.local, p.visitante, p.division),
+      dia: limpiarDia(p.dia),
+      hora: /^\d{1,2}:\d{2}$/.test(p.hora || '') ? p.hora : null,
+      votos: [p.porcentaje1, p.porcentajeX, p.porcentaje2],
     }))
     .sort((a, b) => a.posicion - b.posicion);
   if (partidos.length === 0) return null;
@@ -70,7 +80,15 @@ async function jornada(temporada, numero) {
     drawDate: d.fecha_jornada ? fechaMadrid(d.fecha_jornada) : null,
     partidos,
     premios: normalizarPremios(d),
+    escrutada: d.estado === 'ESCRUTADA',
+    codigo: { temporada, numero },
   };
+}
+
+// Probabilidades de cada partido (las usa Skynet)
+async function probabilidades({ temporada, numero }) {
+  const d = await pedir(`/probabilidades?num_jornada=${numero}&num_temporada=${temporada}`);
+  return (d.partidos && d.partidos.real) || [];
 }
 
 // Ultimas `cuantas` jornadas, de la mas nueva (la abierta) a la mas antigua.
@@ -97,7 +115,10 @@ async function ultimasJornadas(cuantas = 3) {
     }
     pedidas.push(jornada(t, n));
   }
-  return (await Promise.all(pedidas)).filter(Boolean);
+  const jornadas = await Promise.all(pedidas);
+  // Hasta cuando se puede apostar en la jornada actual (milisegundos)
+  if (jornadas[0]) jornadas[0].cierre = Number(general.fechaFinApuestas) * 1000 || null;
+  return jornadas.filter(Boolean);
 }
 
-module.exports = { ultimasJornadas, jornada };
+module.exports = { ultimasJornadas, jornada, probabilidades };
