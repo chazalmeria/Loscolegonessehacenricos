@@ -2043,7 +2043,7 @@
     if (!jugadas.length) return null;
     const turno = jugadas.length; // sube con cada jornada jugada: cambia las frases
     const elegir = (lista) => lista[turno % lista.length];
-    const [ultima, ...anteriores] = jugadas;
+    const [ultima] = jugadas; // de las anteriores no se habla: ya no vienen a cuento
 
     const jornada = extremosBurla(ultima.filas.map((x) => ({ ...x, f: 14 - x.a, p: (x.a / 14) * 100 })), 'Jornada');
     if (ultima.skynet !== null) {
@@ -2062,8 +2062,6 @@
     if (otros.length) ultima.desastre = otros;
     for (const tipo of ['sinPremio', 'desastre', 'ausente']) {
       if (ultima[tipo].length) jornada.push([tipo, elegir(ultima[tipo])]);
-      const antes = anteriores.flatMap((x) => x[tipo]);
-      if (antes.length) global.push([tipo, elegir(antes)]);
     }
     ultima.almeria.forEach((tipo) => jornada.push([tipo, {}]));
     global.push(['almeria', {}]);
