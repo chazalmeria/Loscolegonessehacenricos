@@ -54,6 +54,7 @@ router.get('/', requireAuth, async (req, res, next) => {
       jornada_id: jornada.id,
       numero: jornada.numero,
       temporada: jornada.temporada,
+      draw_date: jornada.draw_date || null,
       manual: !!jornada.manual,
       pleno_definitivo: jornada.pleno_definitivo || null,
       premios: (premiosPorJornada[jornada.id] || []).map((f) => ({
@@ -71,6 +72,8 @@ router.get('/', requireAuth, async (req, res, next) => {
         equipo_visitante: p.equipo_visitante,
         es_pleno: !!p.es_pleno,
         competicion: p.competicion || null,
+        dia: p.dia || null,
+        hora: p.hora || null,
         resultado: p.resultado || null,
         resultado_manual: !!p.resultado_manual,
         skynet: p.skynet || null,

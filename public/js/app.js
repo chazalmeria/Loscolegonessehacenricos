@@ -521,6 +521,44 @@
   const editandoDefinitivo = new Set(); // jornadas editando solo la casilla "Pleno al 15 definitivo"
   const editandoPremios = new Set(); // jornadas con "Poner premios" abierto
 
+  // ---------- HORARIO DE LOS PARTIDOS ----------
+  const DURACION_PARTIDO_MS = 2 * 60 * 60 * 1000; // con descanso y añadidos
+
+  // Losilla da el dia de la semana y la hora: la fecha se saca de la de la
+  // jornada (el dia siguiente que coincida; como mucho, el dia de antes).
+  // Hora de Madrid tratada como UTC, igual que ahoraMadrid().
+  function inicioPartido(jornada, p) {
+    const dia = ['D', 'L', 'M', 'X', 'J', 'V', 'S'].indexOf(p.dia);
+    const base = Date.parse(`${jornada.draw_date}T00:00:00Z`);
+    const m = String(p.hora || '').match(/^(\d{1,2}):(\d{2})$/);
+    if (dia < 0 || !m || Number.isNaN(base)) return null;
+    let dias = (dia - new Date(base).getUTCDay() + 7) % 7;
+    if (dias === 6) dias = -1;
+    return base + ((dias * 24 + Number(m[1])) * 60 + Number(m[2])) * 60000;
+  }
+
+  function ahoraMadrid() {
+    return Date.parse(`${new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Madrid' }).replace(' ', 'T')}Z`);
+  }
+
+  function seEstaJugando(inicio) {
+    const pasado = ahoraMadrid() - inicio;
+    return pasado >= 0 && pasado < DURACION_PARTIDO_MS;
+  }
+
+  // "S 18:30"; en rojo y con una pelota (CSS) mientras se juega
+  function htmlHorario(jornada, p, etiqueta = 'td') {
+    const inicio = inicioPartido(jornada, p);
+    const texto = [p.dia, p.hora].filter(Boolean).join(' ');
+    const jugando = inicio !== null && seEstaJugando(inicio);
+    return `<${etiqueta} class="col-horario${jugando ? ' jugando' : ''}"${inicio === null ? '' : ` data-inicio="${inicio}"`}>${escapeHtml(texto)}</${etiqueta}>`;
+  }
+
+  // Con la pagina abierta, se enciende y se apaga solo
+  setInterval(() => {
+    $$('[data-inicio]').forEach((c) => c.classList.toggle('jugando', seEstaJugando(Number(c.dataset.inicio))));
+  }, 30000);
+
   // ---------- SKYNET (columna tapada hasta que cada uno la descubre) ----------
   // Lo descubierto se recuerda en este navegador, por usuario y jornada.
   const skynetDescubierto = new Map(); // jornada id -> { partido id: pronostico }
@@ -558,7 +596,7 @@
   // Contenido y clase de una celda de Skynet (sirve para pintarla y repintarla)
   function datosCeldaSkynet(jornadaId, p) {
     const visto = skynetDescubierto.get(jornadaId);
-    if (!visto) return { clase: 'tapada', texto: '?' };
+    if (!visto) return { clase: 'tapada', texto: '-' };
     const valor = visto[p.id];
     const acierto = valor ? esAcierto(p, valor) : null;
     return { clase: acierto === true ? 'acierto' : acierto === false ? 'fallo' : '', texto: valor || '—' };
@@ -590,7 +628,7 @@
 
   function totalSkynet(jornadaId, partidos) {
     const visto = skynetDescubierto.get(jornadaId);
-    if (!visto) return '?';
+    if (!visto) return '-';
     const comprobados = partidos.filter((p) => !p.es_pleno).map((p) => esAcierto(p, visto[p.id])).filter((a) => a !== null);
     return `${comprobados.filter(Boolean).length}/${comprobados.length}`;
   }
@@ -644,13 +682,12 @@
 
     // Dia y hora ("S 18:30"); las jornadas creadas a mano no lo tienen
     const conHorario = partidos.some((p) => p.dia || p.hora);
-    const htmlHorario = (p) => escapeHtml([p.dia, p.hora].filter(Boolean).join(' '));
 
     const filas = partidos.filter((p) => !p.es_pleno).map((p) => `
       <tr>
         <td>${p.orden}</td>
         <td>${escapeHtml(p.equipo_local)} - ${escapeHtml(p.equipo_visitante)}</td>
-        ${conHorario ? `<td class="col-horario">${htmlHorario(p)}</td>` : ''}
+        ${conHorario ? htmlHorario(jornada, p) : ''}
         ${['1', 'X', '2'].map((v) => `
           <td><input type="radio" name="partido-${p.id}" value="${v}" ${p.mi_pronostico === v ? 'checked' : ''} /></td>
         `).join('')}
@@ -669,7 +706,7 @@
           -
           ${htmlSelectGoles('data-goles', 'visitante', gv, `Goles ${pleno.equipo_visitante}`)}
           ${escapeHtml(pleno.equipo_visitante)}
-          ${conHorario ? `<span class="col-horario">${htmlHorario(pleno)}</span>` : ''}
+          ${conHorario ? htmlHorario(jornada, pleno, 'span') : ''}
           ${haySkynet ? `<span class="pleno-skynet">Skynet: ${htmlCeldaSkynet(jornada.id, pleno, 'span')}</span>` : ''}
         </div>
       `;
@@ -714,8 +751,7 @@
       editandoDefinitivo: editandoDefinitivo.has(jornada.id),
       conColumnaResultado: editable || !jornada.manual || partidos.some((p) => p.resultado),
       jornadaPremios: jornada,
-      // En la jornada abierta Skynet ya sale en la tabla de rellenar
-      skynetId: jornada.hay_skynet && (jornada.en_juego || jornadasHistorial.has(jornada.id)) ? jornada.id : null,
+      skynetId: jornada.hay_skynet ? jornada.id : null,
     });
 
     let hint = 'Lo que ha puesto cada uno. En verde los aciertos y en rojo los fallos, según se van conociendo los resultados.';
@@ -1063,10 +1099,10 @@
     `;
   }
 
-  function htmlFilaPlenoDefinitivo(pleno, plenoDefinitivo, usuarios, { conColumnaResultado, editable, editandoDefinitivo }) {
+  function htmlFilaPlenoDefinitivo(pleno, plenoDefinitivo, usuarios, { conColumnaResultado, editable, editandoDefinitivo, conHorario, skynetId }) {
     // La columna Resultado se deja vacia: el resultado real del Pleno solo se
     // muestra en la fila "Pleno al 15" de los usuarios.
-    const colResultado = conColumnaResultado ? '<td class="col-resultado"></td>' : '';
+    const colResultado = (conHorario ? '<td></td>' : '') + (conColumnaResultado ? '<td class="col-resultado"></td>' : '');
 
     let celda;
     if (editable) {
@@ -1096,7 +1132,7 @@
       `;
     }
 
-    return `<tr class="fila-pleno-definitivo"><td>Pleno al 15 definitivo</td>${colResultado}${celda}</tr>`;
+    return `<tr class="fila-pleno-definitivo"><td>Pleno al 15 definitivo</td>${colResultado}${celda}${skynetId ? '<td></td>' : ''}</tr>`;
   }
 
   // ---------- PREMIOS ----------
@@ -1133,7 +1169,7 @@
   }
 
   // Fila "Premio" del pie: categoria e importe de cada columna, y el total del bote
-  function htmlFilaPremio(usuarios, partidos, jornada, conColumnaResultado) {
+  function htmlFilaPremio(usuarios, partidos, jornada, { conColumnaResultado, conHorario, skynetId }) {
     if (!partidos.some((p) => !p.es_pleno && p.resultado)) return '';
     let total = 0;
     let totalConocido = true;
@@ -1161,7 +1197,7 @@
     const resumen = conColumnaResultado
       ? `<td class="col-resultado premio-total" title="Total que gana el bote">${totalTexto}${provisional ? ' ~' : ''}</td>`
       : '';
-    return `<tr class="fila-premio"><td>Premio${provisional ? ' <span class="etiqueta-manual">(provisional)</span>' : ''}</td>${resumen}${celdas}</tr>`;
+    return `<tr class="fila-premio"><td>Premio${provisional ? ' <span class="etiqueta-manual">(provisional)</span>' : ''}</td>${conHorario ? '<td></td>' : ''}${resumen}${celdas}${skynetId ? '<td></td>' : ''}</tr>`;
   }
 
   // Seccion "Premios de la jornada": tabla por categoria (de la API o a mano)
@@ -1256,10 +1292,12 @@
     const aciertos = Object.fromEntries(usuarios.map((u) => [u, 0]));
     const normales = partidos.filter((p) => !p.es_pleno);
     const conResultado = normales.filter((p) => p.resultado).length;
+    const conHorario = !!jornadaPremios && partidos.some((p) => p.dia || p.hora);
 
     const cabecera = `
       <tr>
         <th>Partido</th>
+        ${conHorario ? '<th>Horario</th>' : ''}
         ${conColumnaResultado ? `<th class="col-resultado">Resultado</th>` : ""}
         ${usuarios.map((u) => `<th>${escapeHtml(u)}</th>`).join('')}
         ${skynetId ? htmlCabeceraSkynet(skynetId) : ''}
@@ -1277,20 +1315,21 @@
         const clase = acierto === true ? 'acierto' : acierto === false ? 'fallo' : 'valor-relleno';
         return `<td class="${clase}">${escapeHtml(valor)}</td>`;
       }).join('');
-      const fila = `<tr><td>${etiqueta}</td>${resultado}${celdas}${skynetId ? htmlCeldaSkynet(skynetId, p) : ''}</tr>`;
+      const fila = `<tr><td>${etiqueta}</td>${conHorario ? htmlHorario(jornadaPremios, p) : ''}${resultado}${celdas}${skynetId ? htmlCeldaSkynet(skynetId, p) : ''}</tr>`;
       return p.es_pleno
-        ? fila + htmlFilaPlenoDefinitivo(p, plenoDefinitivo, usuarios, { conColumnaResultado, editable, editandoDefinitivo })
+        ? fila + htmlFilaPlenoDefinitivo(p, plenoDefinitivo, usuarios, { conColumnaResultado, editable, editandoDefinitivo, conHorario, skynetId })
         : fila;
     }).join('');
 
     const pie = conResultado === 0 ? '' : `
       <tr>
         <td>Aciertos</td>
+        ${conHorario ? '<td></td>' : ''}
         <td class="col-resultado">${conResultado}/${normales.length}</td>
         ${usuarios.map((u) => `<td>${aciertos[u]}/${conResultado}</td>`).join('')}
         ${skynetId ? `<td data-skynet-total>${totalSkynet(skynetId, partidos)}</td>` : ''}
       </tr>
-      ${jornadaPremios ? htmlFilaPremio(usuarios, partidos, jornadaPremios, conColumnaResultado) : ''}
+      ${jornadaPremios ? htmlFilaPremio(usuarios, partidos, jornadaPremios, { conColumnaResultado, conHorario, skynetId }) : ''}
     `;
 
     return { cabecera, cuerpo, pie };

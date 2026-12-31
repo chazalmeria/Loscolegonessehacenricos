@@ -569,6 +569,14 @@ img.avatar { object-fit: cover; background: var(--bg-alt); }
 
 .col-horario { white-space: nowrap; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 
+.col-horario.jugando, .jornada-tabla td.col-horario.jugando, .resultados-todos-tabla td.col-horario.jugando {
+  background: var(--danger);
+  color: #ffffff;
+  font-weight: 700;
+}
+.col-horario.jugando::after { content: ' ⚽'; }
+span.col-horario.jugando { padding: .15rem .5rem; border-radius: 4px; }
+
 /* SKYNET */
 .jornada-tabla td.col-skynet, .resultados-todos-tabla td.col-skynet, .pleno-skynet .col-skynet { font-weight: 700; }
 .col-skynet .btn-link { display: block; margin: .1rem auto 0; font-weight: 400; }
