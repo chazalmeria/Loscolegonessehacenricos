@@ -529,9 +529,16 @@
   // Hora de Madrid tratada como UTC, igual que ahoraMadrid().
   function inicioPartido(jornada, p) {
     const dia = ['D', 'L', 'M', 'X', 'J', 'V', 'S'].indexOf(p.dia);
-    const base = Date.parse(`${jornada.draw_date}T00:00:00Z`);
+    let base = Date.parse(`${jornada.draw_date}T00:00:00Z`);
     const m = String(p.hora || '').match(/^(\d{1,2}):(\d{2})$/);
-    if (dia < 0 || !m || Number.isNaN(base)) return null;
+    if (dia < 0 || !m) return null;
+    if (Number.isNaN(base)) {
+      // Sin fecha: una jornada abierta es siempre la proxima, asi que el partido
+      // es hoy si coincide el dia de la semana (y si no, el siguiente que toque)
+      if (!jornada.activa || p.resultado) return null;
+      const hoy = Math.floor(ahoraMadrid() / 86400000) * 86400000;
+      return hoy + ((((dia - new Date(hoy).getUTCDay() + 7) % 7) * 24 + Number(m[1])) * 60 + Number(m[2])) * 60000;
+    }
     let dias = (dia - new Date(base).getUTCDay() + 7) % 7;
     if (dias === 6) dias = -1;
     return base + ((dias * 24 + Number(m[1])) * 60 + Number(m[2])) * 60000;
