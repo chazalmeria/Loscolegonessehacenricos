@@ -721,9 +721,9 @@ span.col-horario.jugando { padding: .15rem .5rem; border-radius: 4px; }
 .ranking-tabla td.ranking-extra { color: var(--text-dim); }
 .ranking-tabla td.saldo-positivo { color: var(--primary-text); }
 .ranking-tabla td.saldo-cero { color: var(--text-dim); }
-#rankings-burlas h4 { margin: 1rem 0 .4rem; }
-.burlas { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .5rem; max-width: 640px; }
-.burlas li {
+.burla {
+  max-width: 640px;
+  margin: .8rem 0 1rem;
   display: flex;
   gap: .6rem;
   align-items: flex-start;

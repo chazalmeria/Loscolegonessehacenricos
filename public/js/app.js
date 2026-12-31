@@ -1774,10 +1774,10 @@
   }
 
   // ---------- BURLAS (encima de los rankings) ----------
-  // Dos bloques: la ultima jornada y el global. Una frase por cada situacion que
-  // se cumpla. Son las mismas para todos y no cambian hasta que otra jornada
-  // jugada pasa al Historial. {n} = nombre(s), {a} = aciertos, {f} = fallos,
-  // {p} = % de acierto, {j} = jornada.
+  // Sale UNA sola frase, la misma para todos, y cambia cuando otra jornada jugada
+  // pasa al Historial. Unas veces va de la ultima jornada, otras del global y
+  // otras del Almeria (ver elegirBurla). {n} = nombre(s), {a} = aciertos,
+  // {f} = fallos, {p} = % de acierto, {j} = jornada.
   const POCO_PARA_SER_PRIMERO = 60; // % por debajo del que nos metemos con el primero
   const DESASTRE = 6; // aciertos o menos en una jornada
   const BURLAS = {
@@ -1873,6 +1873,7 @@
         importe: premioDeUsuario({ ...j, id: j.jornada_id }, j.partidos, u).importe,
       }));
       return {
+        id: j.jornada_id,
         nombre,
         filas,
         almeria: situacionesAlmeria(j.partidos),
@@ -1899,7 +1900,7 @@
     return casos;
   }
 
-  // { nombre, jornada: [[tipo, datos]...], global: [...], turno }
+  // { jornada: [[tipo, datos]...], global: [...], turno } con lo que se cumple
   function situacionesBurla(usuarios, jornadas) {
     const jugadas = jornadasParaBurlas(usuarios, jornadas);
     if (!jugadas.length) return null;
@@ -1927,26 +1928,57 @@
       const antes = anteriores.flatMap((x) => x[tipo]);
       if (antes.length) global.push([tipo, elegir(antes)]);
     }
-    if (ultima.almeria.length) jornada.push([elegir(ultima.almeria), {}]);
+    ultima.almeria.forEach((tipo) => jornada.push([tipo, {}]));
     global.push(['almeria', {}]);
-    return { nombre: ultima.nombre, jornada, global, turno };
+    return { jornada, global, turno };
   }
 
-  function textoBurla(tipo, datos, turno) {
+  function textoBurla({ tipo, i, datos }) {
     const nombres = (datos.n || []).join(', ').replace(/, ([^,]*)$/, ' y $1');
-    const frases = BURLAS[tipo][1];
-    return frases[turno % frases.length].replace(/\{(\w)\}/g, (_, k) => (k === 'n' ? nombres : datos[k]));
+    return BURLAS[tipo][1][i].replace(/\{(\w)\}/g, (_, k) => (k === 'n' ? nombres : datos[k]));
+  }
+
+  const ESPERA_ALMERIA = 12; // jornadas antes de repetir una frase del Almeria
+
+  // La frase de ahora. Para no repetir, repasa las jornadas jugadas desde la
+  // primera y en cada una elige la que mas tiempo lleve sin salir. La version
+  // "Jornada" y la global de una frase cuentan como la misma.
+  function elegirBurla(usuarios, jornadas) {
+    const jugadas = new Set(jornadasParaBurlas(usuarios, jornadas).map((j) => j.id));
+    const usos = {}; // frase o tipo -> ultimo turno en que salio
+    let elegida = null;
+    let ultimaAlmeria = -Infinity;
+    for (let k = jornadas.length - 1; k >= 0; k--) {
+      if (!jugadas.has(jornadas[k].jornada_id)) continue;
+      const { jornada, global, turno } = situacionesBurla(usuarios, jornadas.slice(k));
+      const hace = (clave) => turno - (usos[clave] ?? -1000);
+      const opciones = [...jornada, ...global].flatMap(([tipo, datos], sitio) => {
+        const base = tipo.replace(/Jornada$/, '');
+        return BURLAS[tipo][1].map((_, i) => ({
+          tipo, i, datos, base, clave: `${base}:${i}`, deJornada: sitio < jornada.length, azar: (turno * 7 + i * 5 + sitio * 3) % 11,
+        }));
+      });
+      // El Almeria, como mucho una de cada dos veces y sin repetir enseguida
+      const almeria = opciones.filter((o) => o.base.startsWith('almeria') && hace(o.clave) >= ESPERA_ALMERIA);
+      const nuestras = opciones.filter((o) => !o.base.startsWith('almeria'));
+      const tocaAlmeria = almeria.length && (turno - ultimaAlmeria >= 2 || !nuestras.length);
+      const candidatas = tocaAlmeria ? almeria : nuestras.length ? nuestras : opciones;
+      const mismo = (o) => (elegida && (o.datos.n || []).some((n) => (elegida.datos.n || []).includes(n)) ? 1 : 0);
+      candidatas.sort((x, y) => hace(y.clave) - hace(x.clave) || hace(y.base) - hace(x.base)
+        || mismo(x) - mismo(y) || y.deJornada - x.deJornada || x.azar - y.azar);
+      elegida = candidatas[0];
+      usos[elegida.clave] = turno;
+      usos[elegida.base] = turno;
+      if (elegida.base.startsWith('almeria')) ultimaAlmeria = turno;
+    }
+    return elegida;
   }
 
   function pintarBurlas() {
     const { usuarios, jornadas } = datosRankings;
-    const burlas = situacionesBurla(usuarios, jornadas || []);
-    // El global va una frase por delante, para no repetir la misma en los dos bloques
-    const bloque = (titulo, casos, turno) => (casos.length
-      ? `<h4>${escapeHtml(titulo)}</h4><ul class="burlas">${casos.map(([tipo, datos]) => `<li><span aria-hidden="true">${BURLAS[tipo][0]}</span><span>${escapeHtml(textoBurla(tipo, datos, turno))}</span></li>`).join('')}</ul>`
-      : '');
-    $('#rankings-burlas').innerHTML = burlas
-      ? bloque(`Última jornada (${burlas.nombre})`, burlas.jornada, burlas.turno) + bloque('En el global', burlas.global, burlas.turno + 1)
+    const burla = elegirBurla(usuarios, jornadas || []);
+    $('#rankings-burlas').innerHTML = burla
+      ? `<p class="burla"><span aria-hidden="true">${BURLAS[burla.tipo][0]}</span><span>${escapeHtml(textoBurla(burla))}</span></p>`
       : '';
   }
 
