@@ -1834,6 +1834,35 @@
     ]],
   };
 
+  // Bromas del Almeria: segun lo que hiciera en la ultima jornada y, en el
+  // global, las que valen siempre
+  const GOLEADA = 3; // goles de diferencia para "ganar por mucho", o goles en casa
+  Object.assign(BURLAS, {
+    almeriaGoleada: ['⚽', ['Morcillo no sé cómo jugó, pero seguro que lo celebró como nadie.']],
+    almeriaGolesCasa: ['⚽', ['Pero ¿celebrasteis los goles?']],
+    almeriaPierde: ['⚽', ['Si no ponemos a Thalys, no hay manera.']],
+    almeria: ['🏟️', [
+      '¿Sola se irá andando a casa o cogerá un taxi?',
+      '¿Cómo van las obras? Creo que han cavado 5 centímetros.',
+    ]],
+  });
+
+  // Situaciones que se cumplen con el partido del Almeria de una jornada
+  function situacionesAlmeria(partidos) {
+    const es = (equipo) => /ALMERIA/.test(String(equipo).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+    const p = partidos.find((x) => x.competicion !== 'femenino' && (es(x.equipo_local) || es(x.equipo_visitante)));
+    if (!p) return [];
+    const enCasa = es(p.equipo_local);
+    const goles = String(p.marcador || (p.es_pleno && p.resultado) || '').match(/^(\d+)-(\d+)$/);
+    if (!goles) return p.resultado === (enCasa ? '2' : '1') ? ['almeriaPierde'] : [];
+    const [favor, contra] = (enCasa ? [goles[1], goles[2]] : [goles[2], goles[1]]).map(Number);
+    if (favor < contra) return ['almeriaPierde'];
+    const casos = [];
+    if (favor - contra >= GOLEADA) casos.push('almeriaGoleada');
+    if (enCasa && favor >= GOLEADA) casos.push('almeriaGolesCasa');
+    return casos;
+  }
+
   // Jornadas terminadas en las que jugo alguien, la mas reciente primero
   function jornadasParaBurlas(usuarios, jornadas) {
     return jornadas.map((j) => {
@@ -1851,6 +1880,7 @@
       return {
         nombre,
         filas,
+        almeria: situacionesAlmeria(j.partidos),
         sinPremio: filas.filter((x) => x.a >= 10 && x.importe === 0),
         desastre: filas.filter((x) => x.a <= DESASTRE),
         ausente: jugaron.length > usuarios.length / 2
@@ -1902,6 +1932,8 @@
       const antes = anteriores.flatMap((x) => x[tipo]);
       if (antes.length) global.push([tipo, elegir(antes)]);
     }
+    if (ultima.almeria.length) jornada.push([elegir(ultima.almeria), {}]);
+    global.push(['almeria', {}]);
     return { nombre: ultima.nombre, jornada, global, turno };
   }
 

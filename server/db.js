@@ -133,6 +133,8 @@ const MIGRACIONES = [
   'ALTER TABLE partidos ADD COLUMN hora TEXT',
   // Pronostico de Skynet (ver server/skynet.js)
   'ALTER TABLE partidos ADD COLUMN skynet TEXT',
+  // Goles del partido ("3-1"); resultado solo guarda el signo
+  'ALTER TABLE partidos ADD COLUMN marcador TEXT',
   // Evita crear dos veces la misma jornada si dos peticiones sincronizan a la vez
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_jornadas_draw_id ON jornadas(draw_id)',
 ];

@@ -75,6 +75,7 @@ router.get('/', requireAuth, async (req, res, next) => {
         dia: p.dia || null,
         hora: p.hora || null,
         resultado: p.resultado || null,
+        marcador: p.marcador || null,
         resultado_manual: !!p.resultado_manual,
         skynet: p.skynet || null,
         predicciones: prediccionesPorPartido[p.id] || {},
