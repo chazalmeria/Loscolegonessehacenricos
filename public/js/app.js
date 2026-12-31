@@ -706,22 +706,22 @@
     return causas.map((c) => c.replace(/\.\.$/, '.')); // "RACING S.."
   }
 
-  function htmlBarraSkynet(valores, etiquetas, elegido, titulo = '') {
-    return `
-      <div class="skynet-barra-fila">
-        ${titulo ? `<span class="skynet-barra-titulo">${escapeHtml(titulo)}</span>` : ''}
-        <span class="skynet-barra">${valores.map((v, i) => `<span class="${etiquetas[i] === elegido ? 'elegido' : ''}" style="flex-grow:${Math.max(v, 1)}"><b>${etiquetas[i]}</b> ${v}%</span>`).join('')}</span>
-      </div>`;
+  // Casillas con el porcentaje de cada opcion; la elegida, en verde.
+  // opciones: [[valor, texto]...]
+  function htmlCasillasSkynet(porcentajes, opciones, elegido) {
+    return `<div class="skynet-casillas">${opciones.map(([valor, texto], i) => `
+      <div class="${valor === elegido ? 'elegida' : ''}"><small title="${escapeHtml(texto)}">${escapeHtml(texto)}</small><b>${porcentajes[i]}<i>%</i></b></div>`).join('')}</div>`;
   }
 
   function htmlPartidoSkynet(jornada, p) {
     const { info } = p;
     const acierto = esAcierto(p, p.skynet);
-    const signos = ['1', 'X', '2'];
-    const goles = ['0', '1', '2', 'M'];
-    const barras = p.es_pleno
-      ? htmlBarraSkynet(info.golesLocal, goles, p.skynet.split('-')[0], p.equipo_local) + htmlBarraSkynet(info.golesVisitante, goles, p.skynet.split('-')[1], p.equipo_visitante)
-      : htmlBarraSkynet(info.prob, signos, p.skynet);
+    const signos = [['1', `1 · ${p.equipo_local}`], ['X', 'X · Empate'], ['2', `2 · ${p.equipo_visitante}`]];
+    const goles = [['0', '0 goles'], ['1', '1 gol'], ['2', '2 goles'], ['M', 'M · 3 o más']];
+    const casillas = p.es_pleno
+      ? [[p.equipo_local, info.golesLocal], [p.equipo_visitante, info.golesVisitante]].map(([equipo, valores], i) =>
+        `<p class="skynet-equipo">${escapeHtml(equipo)}</p>${htmlCasillasSkynet(valores, goles, p.skynet.split('-')[i])}`).join('')
+      : htmlCasillasSkynet(info.prob, signos, p.skynet);
     return `
       <article class="skynet-partido">
         <header>
@@ -730,7 +730,7 @@
           ${htmlHorario(jornada, p, 'span')}
           ${p.resultado ? `<span class="skynet-resultado">Resultado: ${escapeHtml(p.resultado)}</span>` : ''}
         </header>
-        ${barras}
+        ${casillas}
         <ul>${causasSkynet(p).map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ul>
       </article>`;
   }

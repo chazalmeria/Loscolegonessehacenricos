@@ -578,18 +578,20 @@ img.avatar { object-fit: cover; background: var(--bg-alt); }
 span.col-horario.jugando { padding: .15rem .5rem; border-radius: 4px; }
 
 /* SKYNET */
-.skynet-lista { display: grid; gap: .8rem; margin-top: 1rem; }
+.skynet-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: .8rem; margin-top: 1rem; }
 .skynet-partido { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: .9rem 1rem; }
 .skynet-partido header { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; margin-bottom: .6rem; }
 .skynet-signo { min-width: 2.2rem; padding: .2rem .5rem; border-radius: 8px; text-align: center; font-weight: 800; background: var(--primary); color: var(--on-primary); }
 .skynet-signo.acierto { background: var(--ok-bg); color: var(--primary-text); }
 .skynet-signo.fallo { background: var(--fail-bg); color: var(--danger); }
 .skynet-resultado { margin-left: auto; font-size: .85rem; color: var(--text-dim); }
-.skynet-barra-fila { display: flex; align-items: center; gap: .6rem; margin: .3rem 0; font-size: .8rem; }
-.skynet-barra-titulo { width: 6.2rem; flex-shrink: 0; color: var(--text-dim); }
-.skynet-barra { display: flex; flex: 1; gap: 2px; min-width: 0; }
-.skynet-barra > span { flex-basis: 3.1rem; background: var(--bg-alt); border-radius: 4px; padding: .2rem .1rem; text-align: center; white-space: nowrap; }
-.skynet-barra > span.elegido { background: var(--ok-bg); color: var(--primary-text); font-weight: 700; }
+.skynet-casillas { display: flex; gap: .5rem; }
+.skynet-casillas > div { flex: 1 1 0; min-width: 0; padding: .55rem .3rem; border: 1px solid var(--border); border-radius: 12px; text-align: center; color: var(--text-dim); }
+.skynet-casillas small { display: block; font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skynet-casillas b { font-size: 1.6rem; line-height: 1.2; }
+.skynet-casillas i { font-style: normal; font-size: .9rem; }
+.skynet-casillas .elegida { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.skynet-equipo { margin: .6rem 0 .3rem; font-size: .85rem; font-weight: 700; }
 .skynet-partido ul { margin: .6rem 0 0; padding-left: 1.1rem; font-size: .88rem; }
 .resultados-todos-tabla td.col-skynet { font-weight: 700; }
 .col-skynet .btn-link { display: block; margin: .1rem auto 0; font-weight: 400; }
