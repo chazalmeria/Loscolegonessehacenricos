@@ -2,8 +2,7 @@
 //
 // Sabe la fuerza de ataque y de defensa de cada equipo; de ahi salen los goles
 // esperados de cada partido y, de ellos, las probabilidades de 1, X y 2. NO mira
-// lo que dice Losilla del partido que pronostica (solo se guarda al lado para
-// comparar) ni lo que vota la gente.
+// lo que dice Losilla del partido que pronostica ni lo que vota la gente.
 //
 // La fuerza se aprendio con las quinielas de 2017/18 a 2026/27: de los
 // marcadores y de los goles que daban a entender las probabilidades de Losilla.
@@ -87,8 +86,7 @@ const losillaDe = (r) => porcentajes(r && [r.porc_1_dec, r.porc_X_dec, r.porc_2_
 
 // { posicion: { valor: '1' | 'X' | '2' | '2-M', info } }. info son los datos con
 // los que la pestaña Skynet explica el porque de cada pronostico.
-function predecir(equipos, partidos, probabilidades) {
-  const deLosilla = Object.fromEntries((probabilidades || []).map((r) => [Number(r.numero), r]));
+function predecir(equipos, partidos) {
   const dos = (a) => a.map((x) => Number(x.toFixed(2)));
   return Object.fromEntries(partidos.map((p) => {
     const goles = golesEsperados(equipos, p);
@@ -101,14 +99,12 @@ function predecir(equipos, partidos, probabilidades) {
       return [15, { valor: `${g[mayor(pl)]}-${g[mayor(pv)]}`, info: { ...info, golesLocal: enteros(pl), golesVisitante: enteros(pv) } }];
     }
     const prob = probabilidadesSigno(goles);
-    const losilla = losillaDe(deLosilla[p.posicion]);
     return [p.posicion, {
       valor: ['1', 'X', '2'][mayor(prob)],
       info: {
         ...info,
         prob: enteros(prob),
         neutral: enteros(probabilidadesSigno(golesEsperados(equipos, p, 0))), // sin factor campo
-        losilla: losilla && enteros(losilla),
       },
     }];
   }));
@@ -197,8 +193,8 @@ async function aprenderDe(jornadas, pedirProbabilidades) {
   return estado;
 }
 
-async function pronosticar(jornadaId, r, probabilidades, estado) {
-  const pronosticos = predecir(estado.equipos, r.partidos, probabilidades);
+async function pronosticar(jornadaId, r, estado) {
+  const pronosticos = predecir(estado.equipos, r.partidos);
   const partidos = await db.all('SELECT id, orden, es_pleno, skynet, skynet_info FROM partidos WHERE jornada_id = ?', [jornadaId]);
   const cambios = [];
   for (const p of partidos) {

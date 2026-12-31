@@ -122,8 +122,7 @@ async function sincronizar() {
     const estado = await skynet.aprenderDe(resultados, (r) => losilla.probabilidades(r.codigo).catch(() => []));
     const abierta = reciente.cierre && Date.now() < reciente.cierre ? await buscarJornada(reciente) : null;
     if (abierta) {
-      const probabilidades = await losilla.probabilidades(reciente.codigo).catch(() => []);
-      resumen.skynet = await skynet.pronosticar(abierta.id, reciente, probabilidades, estado);
+      resumen.skynet = await skynet.pronosticar(abierta.id, reciente, estado);
     }
   } catch (err) {
     console.error('[skynet]', err.message);

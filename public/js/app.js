@@ -664,23 +664,11 @@
       return;
     }
     const id = jornadaSkynet;
-    if (!skynetDescubierto.has(id) && !skynetVisto(id)) {
-      cont.innerHTML = `
-        <div class="empty-state">
-          <p>Aquí están los pronósticos de Skynet y por qué los hace. Si todavía no has rellenado la jornada, igual prefieres no mirar.</p>
-          <button type="button" class="btn btn-primary" data-accion="skynet-tab">Descubrir</button>
-        </div>`;
-      return;
-    }
-    const { partidos, skynet } = await api(`/api/jornada/${id}/skynet`);
+    const { partidos } = await api(`/api/jornada/${id}/skynet`);
     if (id !== jornadaSkynet) return; // ha cambiado de jornada mientras cargaba
-    skynetDescubierto.set(id, skynet);
     const jornada = jornadasSkynet.find((j) => j.id === id);
     cont.innerHTML = `
-      <div class="tab-header-row">
-        <p class="resultados-todos-hint">Skynet calcula los goles que espera de cada equipo según su ataque, su defensa y quién juega en casa. No sabe de lesiones ni de rotaciones, y no mira lo que dice Losilla: sale solo para comparar.</p>
-        <button type="button" class="btn btn-ghost btn-small" data-accion="skynet-tab">Tapar</button>
-      </div>
+      <p class="resultados-todos-hint">Skynet calcula los goles que espera de cada equipo según su ataque, su defensa y quién juega en casa. No sabe de lesiones ni de rotaciones.</p>
       <div class="skynet-lista">${partidos.map((p) => htmlPartidoSkynet(jornada, p)).join('')}</div>`;
   }
 
@@ -712,20 +700,16 @@
         : `Y eso que jugar en casa ayuda a ${p.equipo_local} (${campo} puntos más).`);
       if (orden[0] - orden[1] <= 5) causas.push('Lo ve casi a cara o cruz: es un partido para arriesgar.');
       else if (orden[0] >= 60) causas.push('Lo ve muy claro.');
-      if (info.losilla) {
-        const suyo = info.losilla.indexOf(Math.max(...info.losilla));
-        if (suyo !== i) causas.push(`Le lleva la contraria a Losilla, que dice que ${nombreSigno(p, suyo)}.`);
-      }
     }
     const pocos = [p.equipo_local, p.equipo_visitante].filter((_, k) => info.vistos[k] < 10);
     if (pocos.length) causas.push(`Ojo: ha visto pocos partidos de ${pocos.join(' y ')}, así que se fía menos.`);
     return causas.map((c) => c.replace(/\.\.$/, '.')); // "RACING S.."
   }
 
-  function htmlBarraSkynet(valores, etiquetas, elegido, titulo) {
+  function htmlBarraSkynet(valores, etiquetas, elegido, titulo = '') {
     return `
       <div class="skynet-barra-fila">
-        <span class="skynet-barra-titulo">${escapeHtml(titulo)}</span>
+        ${titulo ? `<span class="skynet-barra-titulo">${escapeHtml(titulo)}</span>` : ''}
         <span class="skynet-barra">${valores.map((v, i) => `<span class="${etiquetas[i] === elegido ? 'elegido' : ''}" style="flex-grow:${Math.max(v, 1)}"><b>${etiquetas[i]}</b> ${v}%</span>`).join('')}</span>
       </div>`;
   }
@@ -737,8 +721,7 @@
     const goles = ['0', '1', '2', 'M'];
     const barras = p.es_pleno
       ? htmlBarraSkynet(info.golesLocal, goles, p.skynet.split('-')[0], p.equipo_local) + htmlBarraSkynet(info.golesVisitante, goles, p.skynet.split('-')[1], p.equipo_visitante)
-      : htmlBarraSkynet(info.prob, signos, p.skynet, 'Skynet')
-        + (info.losilla ? htmlBarraSkynet(info.losilla, signos, signos[info.losilla.indexOf(Math.max(...info.losilla))], 'Losilla') : '');
+      : htmlBarraSkynet(info.prob, signos, p.skynet);
     return `
       <article class="skynet-partido">
         <header>
@@ -756,10 +739,6 @@
     const jornada = e.target.closest('[data-skynet-jornada]');
     if (jornada) {
       jornadaSkynet = Number(jornada.dataset.skynetJornada);
-      await pintarSkynet();
-    }
-    if (e.target.closest('[data-accion="skynet-tab"]')) {
-      await alternarSkynet(jornadaSkynet);
       await pintarSkynet();
     }
   });
