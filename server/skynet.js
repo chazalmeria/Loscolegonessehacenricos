@@ -152,14 +152,14 @@ async function aprenderDe(jornadas) {
 async function pronosticar(jornadaId, r, probabilidades, estado) {
   const pronosticos = predecir(estado.equipos, r.partidos, probabilidades);
   const partidos = await db.all('SELECT id, orden, es_pleno, skynet FROM partidos WHERE jornada_id = ?', [jornadaId]);
-  let guardados = 0;
+  const cambios = [];
   for (const p of partidos) {
     const valor = pronosticos[p.es_pleno ? 15 : Number(p.orden)];
     if (!valor || valor === p.skynet) continue;
-    await db.run('UPDATE partidos SET skynet = ? WHERE id = ?', [valor, p.id]);
-    guardados++;
+    cambios.push({ sql: 'UPDATE partidos SET skynet = ? WHERE id = ?', args: [valor, p.id] });
   }
-  return guardados;
+  await db.lote(cambios);
+  return cambios.length;
 }
 
 module.exports = { aprenderDe, pronosticar, predecir, aprender };

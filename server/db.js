@@ -221,6 +221,12 @@ async function all(sql, args = []) {
   return res.rows.map(toPlainRow);
 }
 
+// Varias escrituras en un solo viaje de red: [{ sql, args }, ...]
+async function lote(sentencias) {
+  await ready();
+  if (sentencias.length) await client.batch(sentencias, 'write');
+}
+
 // Transaccion interactiva: fn recibe un objeto {run, get, all} que ejecuta
 // dentro de la misma transaccion, y se hace commit/rollback automaticamente.
 async function tx(fn) {
@@ -257,4 +263,4 @@ async function tx(fn) {
   }
 }
 
-module.exports = { ready, run, get, all, tx, USERS };
+module.exports = { ready, run, get, all, lote, tx, USERS };

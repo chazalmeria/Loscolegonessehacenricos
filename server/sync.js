@@ -24,24 +24,26 @@ async function aplicarResultados(jornadaId, resultado) {
     [jornadaId]
   );
   let actualizados = 0;
+  const cambios = [];
   for (const p of partidos) {
     const api = resultado.partidos.find((x) => x.posicion === (p.es_pleno ? 15 : p.orden));
     if (!api) continue;
     // Competicion para Estadisticas (las jornadas antiguas no la tenian)
     if (!p.competicion && api.competicion) {
-      await db.run('UPDATE partidos SET competicion = ?, division = ? WHERE id = ?', [api.competicion, api.division, p.id]);
+      cambios.push({ sql: 'UPDATE partidos SET competicion = ?, division = ? WHERE id = ?', args: [api.competicion, api.division, p.id] });
     }
     // Dia y hora: se actualizan si cambian el horario
     if ((api.dia && api.dia !== p.dia) || (api.hora && api.hora !== p.hora)) {
-      await db.run('UPDATE partidos SET dia = ?, hora = ? WHERE id = ?', [api.dia || p.dia, api.hora || p.hora, p.id]);
+      cambios.push({ sql: 'UPDATE partidos SET dia = ?, hora = ? WHERE id = ?', args: [api.dia || p.dia, api.hora || p.hora, p.id] });
     }
     if (p.resultado_manual) continue; // lo puso alguien a mano: no se pisa
     const valor = p.es_pleno ? api.marcador : api.signo;
     if (valor && valor !== p.resultado) {
-      await db.run('UPDATE partidos SET resultado = ? WHERE id = ?', [valor, p.id]);
+      cambios.push({ sql: 'UPDATE partidos SET resultado = ? WHERE id = ?', args: [valor, p.id] });
       actualizados++;
     }
   }
+  await db.lote(cambios);
   return actualizados;
 }
 
@@ -300,12 +302,23 @@ function marcarSync() {
   );
 }
 
+async function faltanDatos() {
+  const fila = await db.get(
+    `SELECT 1 AS si FROM partidos p JOIN jornadas j ON j.id = p.jornada_id
+     WHERE j.activa = 1 AND j.manual = 0 AND j.en_juego = 0 AND (p.hora IS NULL OR p.skynet IS NULL) LIMIT 1`
+  );
+  return !!fila;
+}
+
 // Version "de paso" para las pantallas: respeta el intervalo minimo y nunca
 // lanza errores (si la API falla, la pagina se sirve igual con lo que haya).
 async function sincronizarSiToca() {
   try {
     const fila = await db.get("SELECT valor FROM meta WHERE clave = 'ultima_sync'");
-    if (fila && Date.now() - Date.parse(fila.valor) < INTERVALO_MIN * 60 * 1000) return;
+    const minutos = fila ? (Date.now() - Date.parse(fila.valor)) / 60000 : Infinity;
+    // Si a la jornada abierta le falta el horario o Skynet no se espera al
+    // intervalo entero, pero tampoco se insiste en cada peticion.
+    if (minutos < 1 || (minutos < INTERVALO_MIN && !(await faltanDatos()))) return;
     // Se apunta el intento antes de llamar a la API: si esta falla, no se
     // reintenta en cada peticion hasta que pase el intervalo.
     await marcarSync();
