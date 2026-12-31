@@ -578,13 +578,11 @@ img.avatar { object-fit: cover; background: var(--bg-alt); }
 span.col-horario.jugando { padding: .15rem .5rem; border-radius: 4px; }
 
 /* SKYNET */
-.jornada-tabla td.col-skynet, .resultados-todos-tabla td.col-skynet, .pleno-skynet .col-skynet { font-weight: 700; }
+.resultados-todos-tabla td.col-skynet { font-weight: 700; }
 .col-skynet .btn-link { display: block; margin: .1rem auto 0; font-weight: 400; }
 .col-skynet.tapada { color: var(--text-dim); background: var(--bg-alt); }
 .col-skynet.acierto { background: var(--ok-bg); color: var(--primary-text); }
 .col-skynet.fallo { background: var(--fail-bg); color: var(--danger); }
-.pleno-skynet { margin-left: auto; }
-.pleno-skynet .col-skynet { padding: .15rem .5rem; border-radius: 4px; }
 .btn-eliminar { color: var(--danger); }
 
 .pleno-form {

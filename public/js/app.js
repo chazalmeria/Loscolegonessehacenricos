@@ -609,9 +609,9 @@
     return { clase: acierto === true ? 'acierto' : acierto === false ? 'fallo' : '', texto: valor || '—' };
   }
 
-  function htmlCeldaSkynet(jornadaId, p, etiqueta = 'td') {
+  function htmlCeldaSkynet(jornadaId, p) {
     const { clase, texto } = datosCeldaSkynet(jornadaId, p);
-    return `<${etiqueta} class="col-skynet ${clase}" data-skynet-partido="${p.id}">${escapeHtml(texto)}</${etiqueta}>`;
+    return `<td class="col-skynet ${clase}" data-skynet-partido="${p.id}">${escapeHtml(texto)}</td>`;
   }
 
   // Repinta solo las celdas de Skynet, para no perder pronosticos sin guardar
@@ -698,7 +698,6 @@
         ${['1', 'X', '2'].map((v) => `
           <td><input type="radio" name="partido-${p.id}" value="${v}" ${p.mi_pronostico === v ? 'checked' : ''} /></td>
         `).join('')}
-        ${haySkynet ? htmlCeldaSkynet(jornada.id, p) : ''}
       </tr>
     `).join('');
 
@@ -714,7 +713,6 @@
           ${htmlSelectGoles('data-goles', 'visitante', gv, `Goles ${pleno.equipo_visitante}`)}
           ${escapeHtml(pleno.equipo_visitante)}
           ${conHorario ? htmlHorario(jornada, pleno, 'span') : ''}
-          ${haySkynet ? `<span class="pleno-skynet">Skynet: ${htmlCeldaSkynet(jornada.id, pleno, 'span')}</span>` : ''}
         </div>
       `;
     }
@@ -731,7 +729,7 @@
         </div>
         <table class="jornada-tabla">
           <thead>
-            <tr><th>#</th><th>Partido</th>${conHorario ? '<th>Día</th>' : ''}<th>1</th><th>X</th><th>2</th>${haySkynet ? htmlCabeceraSkynet(jornada.id) : ''}</tr>
+            <tr><th>#</th><th>Partido</th>${conHorario ? '<th>Día</th>' : ''}<th>1</th><th>X</th><th>2</th></tr>
           </thead>
           <tbody>${filas}</tbody>
         </table>
@@ -1747,7 +1745,7 @@
   });
 
   function rankingAciertos(usuarios, jornadas) {
-    const filas = usuarios.map((username) => {
+    const contar = (username) => {
       let aciertos = 0;
       let comprobados = 0; // partidos con resultado en los que puso pronostico
       let jugadas = 0;
@@ -1755,7 +1753,7 @@
         let jugo = false;
         for (const p of j.partidos) {
           if (p.es_pleno) continue; // el Pleno al 15 es solo informativo
-          const valor = p.predicciones && p.predicciones[username];
+          const valor = username === SKYNET ? p.skynet : p.predicciones && p.predicciones[username];
           if (valor) jugo = true;
           const acierto = esAcierto(p, valor);
           if (acierto !== null) comprobados++;
@@ -1764,8 +1762,14 @@
         if (jugo) jugadas++;
       }
       return { username, aciertos, comprobados, jugadas };
-    });
-    return conPosiciones(filas, (f) => f.aciertos);
+    };
+    // Skynet sale en el sitio que le toca por aciertos, pero sin ocupar puesto:
+    // no le quita la medalla (ni el dedo del ultimo) a nadie
+    const ranking = conPosiciones(usuarios.map(contar), (f) => f.aciertos);
+    const skynet = contar(SKYNET);
+    const sitio = ranking.findIndex((f) => f.aciertos < skynet.aciertos);
+    ranking.splice(sitio < 0 ? ranking.length : sitio, 0, skynet);
+    return ranking;
   }
 
   function rankingDineros(usuarios, jornadas) {
@@ -1804,10 +1808,10 @@
       const ranking = rankingAciertos(usuarios, jornadas);
       // El ultimo (o los ultimos, si empatan) se lleva el dedo acusatorio,
       // salvo que esten todos empatados en el primer puesto
-      const ultimaPosicion = Math.max(...ranking.map((f) => f.posicion));
+      const ultimaPosicion = Math.max(...ranking.map((f) => f.posicion || 0));
       const filas = ranking.map((f) => `
         <tr>
-          <td class="ranking-posicion">${ultimaPosicion > 1 && f.posicion === ultimaPosicion ? '<span title="El último">🫵</span>' : medalla(f.posicion)}</td>
+          <td class="ranking-posicion">${f.username === SKYNET ? '🤖' : ultimaPosicion > 1 && f.posicion === ultimaPosicion ? '<span title="El último">🫵</span>' : medalla(f.posicion)}</td>
           <td>${escapeHtml(f.username)}</td>
           <td class="ranking-valor">${f.aciertos}</td>
           <td class="ranking-extra">${f.comprobados ? Math.round((f.aciertos / f.comprobados) * 100) : 0}%</td>
