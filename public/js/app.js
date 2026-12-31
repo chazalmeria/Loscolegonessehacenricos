@@ -553,7 +553,7 @@
     return pasado >= 0 && pasado < DURACION_PARTIDO_MS;
   }
 
-  // "S 18:30"; en rojo y con una pelota (CSS) mientras se juega
+  // "S 18:30"; en verde y con una pelota (CSS) mientras se juega
   function htmlHorario(jornada, p, etiqueta = 'td') {
     const inicio = inicioPartido(jornada, p);
     const texto = [p.dia, p.hora].filter(Boolean).join(' ');
