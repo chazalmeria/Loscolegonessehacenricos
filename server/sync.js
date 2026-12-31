@@ -20,7 +20,7 @@ const INTERVALO_MIN = 30;
 
 async function aplicarResultados(jornadaId, resultado) {
   const partidos = await db.all(
-    'SELECT id, orden, es_pleno, resultado, resultado_manual, competicion, dia, hora, marcador FROM partidos WHERE jornada_id = ?',
+    'SELECT id, orden, es_pleno, resultado, resultado_manual, competicion, dia, hora FROM partidos WHERE jornada_id = ?',
     [jornadaId]
   );
   let actualizados = 0;
@@ -35,9 +35,6 @@ async function aplicarResultados(jornadaId, resultado) {
     // Dia y hora: se actualizan si cambian el horario
     if ((api.dia && api.dia !== p.dia) || (api.hora && api.hora !== p.hora)) {
       cambios.push({ sql: 'UPDATE partidos SET dia = ?, hora = ? WHERE id = ?', args: [api.dia || p.dia, api.hora || p.hora, p.id] });
-    }
-    if (api.marcador && api.marcador !== p.marcador) {
-      cambios.push({ sql: 'UPDATE partidos SET marcador = ? WHERE id = ?', args: [api.marcador, p.id] });
     }
     if (p.resultado_manual) continue; // lo puso alguien a mano: no se pisa
     const valor = p.es_pleno ? api.marcador : api.signo;

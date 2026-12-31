@@ -133,8 +133,8 @@ const MIGRACIONES = [
   'ALTER TABLE partidos ADD COLUMN hora TEXT',
   // Pronostico de Skynet (ver server/skynet.js)
   'ALTER TABLE partidos ADD COLUMN skynet TEXT',
-  // Goles del partido ("3-1"); resultado solo guarda el signo
-  'ALTER TABLE partidos ADD COLUMN marcador TEXT',
+  // Se guardaron los goles un rato y se descarto: se quita la columna
+  'ALTER TABLE partidos DROP COLUMN marcador',
   // Evita crear dos veces la misma jornada si dos peticiones sincronizan a la vez
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_jornadas_draw_id ON jornadas(draw_id)',
 ];
@@ -170,7 +170,7 @@ function ready() {
           try {
             await client.execute(sql);
           } catch (err) {
-            if (!/duplicate column/i.test(err.message)) throw err;
+            if (!/duplicate column|no such column/i.test(err.message)) throw err;
           }
         }
         for (const u of USERS) {
