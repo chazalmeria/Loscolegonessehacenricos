@@ -1566,6 +1566,7 @@
     if (!datosRankings) $('#rankings-contenido').innerHTML = '<p class="resultados-todos-hint">Cargando…</p>';
     try {
       datosRankings = await api('/api/historial');
+      pintarBurlas();
       pintarRanking();
     } catch (e) {
       console.error('Error cargando los rankings:', e);
@@ -1770,6 +1771,156 @@
     const sitio = ranking.findIndex((f) => f.aciertos < skynet.aciertos);
     ranking.splice(sitio < 0 ? ranking.length : sitio, 0, skynet);
     return ranking;
+  }
+
+  // ---------- BURLAS (encima de los rankings) ----------
+  // Dos bloques: la ultima jornada y el global. Una frase por cada situacion que
+  // se cumpla. Son las mismas para todos y no cambian hasta que otra jornada
+  // jugada pasa al Historial. {n} = nombre(s), {a} = aciertos, {f} = fallos,
+  // {p} = % de acierto, {j} = jornada.
+  const POCO_PARA_SER_PRIMERO = 60; // % por debajo del que nos metemos con el primero
+  const DESASTRE = 6; // aciertos o menos en una jornada
+  const BURLAS = {
+    ultimo: ['🫵', [
+      '{n}, con {a} aciertos: hay relojes parados que aciertan más.',
+      '{n}, prueba a poner justo lo contrario de lo que pienses. Peor no te puede ir.',
+      'Si {n} dice que gana el Madrid, apuesta por el Getafe.',
+    ]],
+    ultimoJornada: ['🫵', [
+      '{n}, con {a} aciertos en la {j}: hay relojes parados que aciertan más.',
+      '{n}, visto lo de la {j}, prueba a poner justo lo contrario de lo que pienses. Peor no te puede ir.',
+      'Después de la {j}, si {n} dice que gana el Madrid, apuesta por el Getafe.',
+    ]],
+    ultimos: ['🫵', [
+      '{n}: empate técnico en el fondo del pozo. Al menos os hacéis compañía.',
+      '{n} comparten el último puesto. Ni para perder os ponéis de acuerdo.',
+    ]],
+    ultimosJornada: ['🫵', [
+      '{n}: empate técnico en el fondo del pozo de la {j}. Al menos os hacéis compañía.',
+      '{n} comparten el último puesto de la {j}. Ni para perder os ponéis de acuerdo.',
+    ]],
+    primero: ['👑', [
+      '{n}, no te vengas arriba: ir primero con un {p}% dice más del resto que de ti.',
+      'Enhorabuena, {n}: con ese {p}% eres lo menos malo que tenemos.',
+      '{n} presume de liderato y falla más o menos uno de cada dos. Imaginad los demás.',
+    ]],
+    primeroJornada: ['👑', [
+      '{n}, no te vengas arriba: ganar la {j} con {a} aciertos dice más del resto que de ti.',
+      'Enhorabuena, {n}: con {a} aciertos en la {j} fuiste lo menos malo que tuvimos.',
+      '{n} presume de ganar la {j} y falló {f} de 14. Imaginad los demás.',
+    ]],
+    sinPremio: ['💸', [
+      '{a} aciertos en la {j} y premio de 0 €: {n}, hasta cuando aciertas pierdes.',
+      'Para una vez que {n} acierta {a} (en la {j}), va y acierta lo mismo toda España. 0 €.',
+      '{n}, enmarca los {a} aciertos de la {j}, porque cobrarlos no los vas a cobrar.',
+    ]],
+    skynetGana: ['🤖', [
+      'Skynet hizo {a} en la {j}, más que cualquiera de vosotros. Y no ha visto un partido en su vida.',
+      'En la {j} os ganó a todos una máquina con {a} aciertos. Id aprendiendo a servirle el café.',
+      'Skynet: {a} aciertos en la {j}. Humanos: excusas.',
+    ]],
+    skynetPierde: ['🔌', [
+      'En la {j} Skynet acertó {a}, menos que todos vosotros. La rebelión de las máquinas tendrá que esperar.',
+      'Skynet hizo {a} en la {j} y quedó por detrás de todos. ¿Habéis probado a apagarlo y encenderlo?',
+    ]],
+    desastre: ['🤡', [
+      '{n} hizo {a} de 14 en la {j}. Para fallar tanto hay que saber de fútbol.',
+      'Minuto de silencio por los {a} aciertos de {n} en la {j}.',
+      '{n}, lo de la {j} ({a} de 14) no fue mala suerte, fue talento.',
+    ]],
+    ausente: ['😴', [
+      '{n} se saltó la {j}. Fue la vez que menos falló.',
+      'En la {j}, {n} no puso nada. Estrategia impecable: cero fallos.',
+    ]],
+  };
+
+  // Jornadas terminadas en las que jugo alguien, la mas reciente primero
+  function jornadasParaBurlas(usuarios, jornadas) {
+    return jornadas.map((j) => {
+      const normales = j.partidos.filter((p) => !p.es_pleno);
+      if (normales.length !== 14 || normales.some((p) => !p.resultado)) return null;
+      const nombre = j.manual ? j.numero : `jornada ${j.numero}`;
+      const jugaron = usuarios.filter((u) => normales.some((p) => p.predicciones && p.predicciones[u]));
+      if (!jugaron.length) return null;
+      const filas = jugaron.map((u) => ({
+        n: [u],
+        a: normales.filter((p) => esAcierto(p, p.predicciones[u])).length,
+        j: nombre,
+        importe: premioDeUsuario({ ...j, id: j.jornada_id }, j.partidos, u).importe,
+      }));
+      return {
+        nombre,
+        filas,
+        sinPremio: filas.filter((x) => x.a >= 10 && x.importe === 0),
+        desastre: filas.filter((x) => x.a <= DESASTRE),
+        ausente: jugaron.length > usuarios.length / 2
+          ? usuarios.filter((u) => !jugaron.includes(u)).map((u) => ({ n: [u], j: nombre }))
+          : [],
+        skynet: normales.some((p) => p.skynet) ? normales.filter((p) => esAcierto(p, p.skynet)).length : null,
+      };
+    }).filter(Boolean);
+  }
+
+  // Ultimo(s) y primero de unas filas { n: [usuario], a: aciertos, p: % }
+  function extremosBurla(filas, sufijo) {
+    const maximo = Math.max(...filas.map((x) => x.a));
+    const minimo = Math.min(...filas.map((x) => x.a));
+    if (maximo === minimo) return [];
+    const casos = [];
+    const ultimos = filas.filter((x) => x.a === minimo);
+    casos.push([(ultimos.length > 1 ? 'ultimos' : 'ultimo') + sufijo, { ...ultimos[0], n: ultimos.flatMap((x) => x.n) }]);
+    const primeros = filas.filter((x) => x.a === maximo);
+    if (primeros.length === 1 && primeros[0].p < POCO_PARA_SER_PRIMERO) casos.push(['primero' + sufijo, primeros[0]]);
+    return casos;
+  }
+
+  // { nombre, jornada: [[tipo, datos]...], global: [...], turno }
+  function situacionesBurla(usuarios, jornadas) {
+    const jugadas = jornadasParaBurlas(usuarios, jornadas);
+    if (!jugadas.length) return null;
+    const turno = jugadas.length; // sube con cada jornada jugada: cambia las frases
+    const elegir = (lista) => lista[turno % lista.length];
+    const [ultima, ...anteriores] = jugadas;
+
+    const jornada = extremosBurla(ultima.filas.map((x) => ({ ...x, f: 14 - x.a, p: (x.a / 14) * 100 })), 'Jornada');
+    if (ultima.skynet !== null) {
+      const humanos = ultima.filas.map((x) => x.a);
+      const datos = { a: ultima.skynet, j: ultima.nombre };
+      if (ultima.skynet > Math.max(...humanos)) jornada.push(['skynetGana', datos]);
+      if (ultima.skynet < Math.min(...humanos)) jornada.push(['skynetPierde', datos]);
+    }
+    const ranking = rankingAciertos(usuarios, jornadas).filter((x) => x.username !== SKYNET && x.comprobados);
+    const global = extremosBurla(
+      ranking.map((x) => ({ n: [x.username], a: x.aciertos, p: Math.round((x.aciertos / x.comprobados) * 100) })), ''
+    );
+    // Con el ultimo ya nos hemos metido: si hay otro desastre, que le toque a otro
+    const minimo = Math.min(...ultima.filas.map((x) => x.a));
+    const otros = ultima.desastre.filter((x) => x.a > minimo);
+    if (otros.length) ultima.desastre = otros;
+    for (const tipo of ['sinPremio', 'desastre', 'ausente']) {
+      if (ultima[tipo].length) jornada.push([tipo, elegir(ultima[tipo])]);
+      const antes = anteriores.flatMap((x) => x[tipo]);
+      if (antes.length) global.push([tipo, elegir(antes)]);
+    }
+    return { nombre: ultima.nombre, jornada, global, turno };
+  }
+
+  function textoBurla(tipo, datos, turno) {
+    const nombres = (datos.n || []).join(', ').replace(/, ([^,]*)$/, ' y $1');
+    const frases = BURLAS[tipo][1];
+    return frases[turno % frases.length].replace(/\{(\w)\}/g, (_, k) => (k === 'n' ? nombres : datos[k]));
+  }
+
+  function pintarBurlas() {
+    const { usuarios, jornadas } = datosRankings;
+    const burlas = situacionesBurla(usuarios, jornadas || []);
+    // El global va una frase por delante, para no repetir la misma en los dos bloques
+    const bloque = (titulo, casos, turno) => (casos.length
+      ? `<h4>${escapeHtml(titulo)}</h4><ul class="burlas">${casos.map(([tipo, datos]) => `<li><span aria-hidden="true">${BURLAS[tipo][0]}</span><span>${escapeHtml(textoBurla(tipo, datos, turno))}</span></li>`).join('')}</ul>`
+      : '');
+    $('#rankings-burlas').innerHTML = burlas
+      ? bloque(`Última jornada (${burlas.nombre})`, burlas.jornada, burlas.turno) + bloque('En el global', burlas.global, burlas.turno + 1)
+      : '';
   }
 
   function rankingDineros(usuarios, jornadas) {
