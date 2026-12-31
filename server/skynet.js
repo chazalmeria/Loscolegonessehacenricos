@@ -1,22 +1,23 @@
 // Skynet: el pronosticador propio de la app.
 //
-// Combina dos cosas:
-//   - La fuerza de ataque y de defensa de cada equipo, aprendida de los
-//     marcadores (de ahi salen los goles esperados de cada partido).
-//   - Las probabilidades y los votos que publica Eduardo Losilla.
-// Los pesos se entrenaron con las quinielas de 2018/19 a 2026/27 y estan en
-// skynet-modelo.json junto con la fuerza de cada equipo. Sigue aprendiendo solo:
-// cuando se escruta una jornada, actualiza la fuerza de sus equipos (en meta).
+// Sabe la fuerza de ataque y de defensa de cada equipo; de ahi salen los goles
+// esperados de cada partido y, de ellos, las probabilidades de 1, X y 2. NO mira
+// lo que dice Losilla del partido que pronostica (solo se guarda al lado para
+// comparar) ni lo que vota la gente.
 //
-// El pronostico se recalcula mientras se puede apostar y queda congelado al
-// cierre (partidos.skynet). Nunca se rellena una jornada ya cerrada.
+// La fuerza se aprendio con las quinielas de 2017/18 a 2026/27: de los
+// marcadores y de los goles que daban a entender las probabilidades de Losilla.
+// Sigue aprendiendo igual cada vez que se escruta una jornada (en meta).
+//
+// El pronostico y sus causas se recalculan mientras se puede apostar y quedan
+// congelados al cierre (partidos.skynet y partidos.skynet_info). Nunca se
+// rellena una jornada ya cerrada.
 
 const db = require('./db');
 const modelo = require('./skynet-modelo.json');
 
-const CLAVE_ESTADO = 'skynet_estado';
+const CLAVE_ESTADO = 'skynet_estado_v2';
 const { parametros: H, pesos: PESOS } = modelo;
-const PESO_LOSILLA_PLENO = 0.5;
 
 const suma = (a) => a.reduce((x, y) => x + y, 0);
 const normalizar = (a) => a.map((x) => x / suma(a));
@@ -33,10 +34,10 @@ function equipo(equipos, nombre, competicion) {
   return equipos[claveEquipo(nombre, competicion)] || [inicial, inicial, 0];
 }
 
-function golesEsperados(equipos, p) {
+function golesEsperados(equipos, p, casa = H.casa) {
   const l = equipo(equipos, p.local, p.competicion);
   const v = equipo(equipos, p.visitante, p.competicion);
-  return [Math.exp(H.mu + H.casa + l[0] - v[1]), Math.exp(H.mu - H.casa + v[0] - l[1])];
+  return [Math.exp(H.mu + casa + l[0] - v[1]), Math.exp(H.mu - casa + v[0] - l[1])];
 }
 
 function poisson(media) {
@@ -52,69 +53,116 @@ function porcentajes(valores) {
   return normalizar(a.map((x) => Math.max(x, 0.5)));
 }
 
-function probabilidadesSigno(equipos, p, real) {
-  const [ml, mv] = golesEsperados(equipos, p);
+// Goles esperados de cada equipo -> [1, X, 2]
+function signosPorGoles(ml, mv) {
   const gl = poisson(ml);
   const gv = poisson(mv);
-  let propio = [0, 0, 0];
-  for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) propio[i > j ? 0 : i === j ? 1 : 2] += gl[i] * gv[j];
-  propio = normalizar(propio);
-
-  const r = porcentajes(real && [real.porc_1_dec, real.porc_X_dec, real.porc_2_dec]);
-  const votos = porcentajes(p.votos);
-  const completo = r && votos;
-  const x = [1];
-  for (const q of completo ? [propio, r, votos] : [propio]) x.push(Math.log(q[0] / q[1]), Math.log(q[2] / q[1]));
-  const w = completo ? PESOS.completo : PESOS.propio;
-  const punt = (pesos) => suma(pesos.map((v, i) => v * x[i]));
-  return normalizar([Math.exp(punt(w[0])), 1, Math.exp(punt(w[1]))]);
+  const q = [0, 0, 0];
+  for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) q[i > j ? 0 : i === j ? 1 : 2] += gl[i] * gv[j];
+  return normalizar(q);
 }
 
-function pronosticoPleno(equipos, p, real) {
-  const lado = (media, letra) => {
-    const q = poisson(media);
-    const propio = [q[0], q[1], q[2], Math.max(1 - q[0] - q[1] - q[2], 0.001)];
-    const losilla = porcentajes(real && ['0', '1', '2', 'M'].map((g) => real[`porc_15${letra}_${g}`]));
-    const mezcla = losilla
-      ? propio.map((v, i) => v ** (1 - PESO_LOSILLA_PLENO) * losilla[i] ** PESO_LOSILLA_PLENO)
-      : propio;
-    return ['0', '1', '2', 'M'][mayor(mezcla)];
-  };
-  const [ml, mv] = golesEsperados(equipos, p);
-  return `${lado(ml, 'L')}-${lado(mv, 'V')}`;
+function probabilidadesSigno(goles) {
+  const q = signosPorGoles(...goles);
+  const x = [1, Math.log(q[0] / q[1]), Math.log(q[2] / q[1])];
+  const punt = (pesos) => Math.exp(suma(pesos.map((v, i) => v * x[i])));
+  return normalizar([punt(PESOS[0]), 1, punt(PESOS[1])]);
 }
 
-// { posicion: '1' | 'X' | '2' | '2-M' }
+// Probabilidades de que un equipo meta 0, 1, 2 o M (3 o mas)
+function golesPleno(media) {
+  const q = poisson(media);
+  return [q[0], q[1], q[2], Math.max(1 - q[0] - q[1] - q[2], 0)];
+}
+
+// Porcentajes enteros que suman 100
+function enteros(probabilidades) {
+  const r = probabilidades.map((x) => Math.floor(x * 100));
+  const orden = probabilidades.map((x, i) => [x * 100 - r[i], i]).sort((a, b) => b[0] - a[0]);
+  for (let i = 0, falta = 100 - suma(r); i < falta; i++) r[orden[i][1]]++;
+  return r;
+}
+
+const losillaDe = (r) => porcentajes(r && [r.porc_1_dec, r.porc_X_dec, r.porc_2_dec]);
+
+// { posicion: { valor: '1' | 'X' | '2' | '2-M', info } }. info son los datos con
+// los que la pestaña Skynet explica el porque de cada pronostico.
 function predecir(equipos, partidos, probabilidades) {
-  const real = Object.fromEntries((probabilidades || []).map((r) => [Number(r.numero), r]));
-  return Object.fromEntries(
-    partidos.map((p) => [
-      p.posicion,
-      p.posicion === 15
-        ? pronosticoPleno(equipos, p, real[15])
-        : ['1', 'X', '2'][mayor(probabilidadesSigno(equipos, p, real[p.posicion]))],
-    ])
-  );
+  const deLosilla = Object.fromEntries((probabilidades || []).map((r) => [Number(r.numero), r]));
+  const dos = (a) => a.map((x) => Number(x.toFixed(2)));
+  return Object.fromEntries(partidos.map((p) => {
+    const goles = golesEsperados(equipos, p);
+    const l = equipo(equipos, p.local, p.competicion);
+    const v = equipo(equipos, p.visitante, p.competicion);
+    const info = { goles: dos(goles), ataque: dos([l[0], v[0]]), defensa: dos([l[1], v[1]]), vistos: [l[2], v[2]] };
+    if (p.posicion === 15) {
+      const [pl, pv] = goles.map(golesPleno);
+      const g = ['0', '1', '2', 'M'];
+      return [15, { valor: `${g[mayor(pl)]}-${g[mayor(pv)]}`, info: { ...info, golesLocal: enteros(pl), golesVisitante: enteros(pv) } }];
+    }
+    const prob = probabilidadesSigno(goles);
+    const losilla = losillaDe(deLosilla[p.posicion]);
+    return [p.posicion, {
+      valor: ['1', 'X', '2'][mayor(prob)],
+      info: {
+        ...info,
+        prob: enteros(prob),
+        neutral: enteros(probabilidadesSigno(golesEsperados(equipos, p, 0))), // sin factor campo
+        losilla: losilla && enteros(losilla),
+      },
+    }];
+  }));
 }
 
-// Ajusta la fuerza de los equipos con los marcadores de una jornada
-function aprender(equipos, partidos) {
+// Que goles esperados (en logaritmo) explican unas probabilidades: se busca en
+// una rejilla, que se calcula una sola vez
+let rejilla = null;
+function golesDeProbabilidades(q) {
+  if (!rejilla) {
+    rejilla = [];
+    for (let a = -1.8; a <= 1.5; a += 0.06) {
+      for (let b = -1.8; b <= 1.5; b += 0.06) {
+        if (a + b >= -1.6 && a + b <= 1.6) rejilla.push([a, b, signosPorGoles(Math.exp(a), Math.exp(b))]);
+      }
+    }
+  }
+  let mejor = null;
+  let minimo = Infinity;
+  for (const g of rejilla) {
+    const d = (g[2][0] - q[0]) ** 2 + (g[2][1] - q[1]) ** 2 + (g[2][2] - q[2]) ** 2;
+    if (d < minimo) [minimo, mejor] = [d, g];
+  }
+  return mejor;
+}
+
+// Ajusta la fuerza de los equipos con una jornada ya jugada: sus marcadores y
+// las probabilidades que le daba Losilla
+function aprender(equipos, partidos, probabilidades) {
+  const deLosilla = Object.fromEntries((probabilidades || []).map((r) => [Number(r.numero), r]));
   const cambios = [];
   for (const p of partidos) {
     const m = String(p.marcador || '').match(/^(\d+)-(\d+)$/);
-    if (!m) continue;
-    const [ml, mv] = golesEsperados(equipos, p);
-    cambios.push([p, Math.min(Number(m[1]), 5) - ml, Math.min(Number(m[2]), 5) - mv]);
+    const q = p.posicion === 15 ? null : losillaDe(deLosilla[p.posicion]);
+    if (!m && !q) continue;
+    const goles = golesEsperados(equipos, p);
+    const errores = [];
+    if (q) {
+      const g = golesDeProbabilidades(q);
+      errores.push([(n) => Math.min(H.kp * n, 0.5), g[0] - Math.log(goles[0]), g[1] - Math.log(goles[1])]);
+    }
+    if (m) errores.push([(n) => H.k * n, Math.min(Number(m[1]), 5) - goles[0], Math.min(Number(m[2]), 5) - goles[1]]);
+    cambios.push([p, errores]);
   }
-  for (const [p, el, ev] of cambios) {
+  for (const [p, errores] of cambios) {
     const l = [...equipo(equipos, p.local, p.competicion)];
     const v = [...equipo(equipos, p.visitante, p.competicion)];
-    const kl = H.k * (1 + H.nv / (1 + l[2]));
-    const kv = H.k * (1 + H.nv / (1 + v[2]));
-    l[0] += kl * el;
-    v[1] -= kv * el;
-    v[0] += kv * ev;
-    l[1] -= kl * ev;
+    const [nl, nv] = [1 + H.nv / (1 + l[2]), 1 + H.nv / (1 + v[2])];
+    for (const [paso, el, ev] of errores) {
+      l[0] += paso(nl) * el;
+      v[1] -= paso(nv) * el;
+      v[0] += paso(nv) * ev;
+      l[1] -= paso(nl) * ev;
+    }
     l[2]++;
     v[2]++;
     equipos[claveEquipo(p.local, p.competicion)] = l;
@@ -129,14 +177,14 @@ async function cargarEstado() {
 }
 
 // Aprende de las jornadas escrutadas que aun no habia visto (la mas antigua primero)
-async function aprenderDe(jornadas) {
+async function aprenderDe(jornadas, pedirProbabilidades) {
   const estado = await cargarEstado();
   const nuevas = jornadas
     .filter((r) => r.escrutada && !estado.hechas.includes(r.drawId))
     .sort((a, b) => String(a.drawDate).localeCompare(String(b.drawDate)));
   if (nuevas.length) {
     for (const r of nuevas) {
-      aprender(estado.equipos, r.partidos);
+      aprender(estado.equipos, r.partidos, await pedirProbabilidades(r));
       estado.hechas.push(r.drawId);
     }
     estado.hechas = estado.hechas.slice(-100);
@@ -151,12 +199,14 @@ async function aprenderDe(jornadas) {
 
 async function pronosticar(jornadaId, r, probabilidades, estado) {
   const pronosticos = predecir(estado.equipos, r.partidos, probabilidades);
-  const partidos = await db.all('SELECT id, orden, es_pleno, skynet FROM partidos WHERE jornada_id = ?', [jornadaId]);
+  const partidos = await db.all('SELECT id, orden, es_pleno, skynet, skynet_info FROM partidos WHERE jornada_id = ?', [jornadaId]);
   const cambios = [];
   for (const p of partidos) {
-    const valor = pronosticos[p.es_pleno ? 15 : Number(p.orden)];
-    if (!valor || valor === p.skynet) continue;
-    cambios.push({ sql: 'UPDATE partidos SET skynet = ? WHERE id = ?', args: [valor, p.id] });
+    const nuevo = pronosticos[p.es_pleno ? 15 : Number(p.orden)];
+    if (!nuevo) continue;
+    const info = JSON.stringify(nuevo.info);
+    if (nuevo.valor === p.skynet && info === p.skynet_info) continue;
+    cambios.push({ sql: 'UPDATE partidos SET skynet = ?, skynet_info = ? WHERE id = ?', args: [nuevo.valor, info, p.id] });
   }
   await db.lote(cambios);
   return cambios.length;

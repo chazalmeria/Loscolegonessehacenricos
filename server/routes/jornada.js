@@ -66,7 +66,7 @@ router.get('/current', requireAuth, async (req, res, next) => {
         partidos: partidos.map((p) => {
           const predicciones = prediccionesDeTodos[p.id] || {};
           // El pronostico de Skynet no se manda: se pide aparte al descubrirlo
-          const { skynet, ...datos } = p;
+          const { skynet, skynet_info: info, ...datos } = p;
           return { ...datos, mi_pronostico: predicciones[req.username] || '', predicciones };
         }),
         hay_skynet: partidos.some((p) => p.skynet),
@@ -82,11 +82,33 @@ router.get('/current', requireAuth, async (req, res, next) => {
   }
 });
 
-// Pronosticos de Skynet de una jornada: { partido_id: pronostico }
+// Jornadas que se pueden ver en la pestaña Skynet, la mas reciente primero
+// (solo cuales son: los pronosticos se piden al descubrirlos)
+router.get('/skynet', requireAuth, async (req, res, next) => {
+  try {
+    await sync.sincronizarSiToca();
+    const jornadas = await db.all(
+      `SELECT id, numero, temporada, draw_date FROM jornadas
+       WHERE id IN (SELECT jornada_id FROM partidos WHERE skynet_info IS NOT NULL)
+       ORDER BY draw_date DESC, id DESC LIMIT 10`
+    );
+    res.json({ jornadas });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Pronosticos de Skynet de una jornada ({ partido_id: pronostico }) y, para su
+// pestaña, los partidos con las causas
 router.get('/:id/skynet', requireAuth, async (req, res, next) => {
   try {
     const partidos = await getPartidos(Number(req.params.id));
-    res.json({ skynet: Object.fromEntries(partidos.filter((p) => p.skynet).map((p) => [p.id, p.skynet])) });
+    res.json({ skynet: Object.fromEntries(partidos.filter((p) => p.skynet).map((p) => [p.id, p.skynet])),
+      partidos: partidos.filter((p) => p.skynet_info).map((p) => ({
+        id: p.id, orden: p.orden, es_pleno: !!p.es_pleno, equipo_local: p.equipo_local, equipo_visitante: p.equipo_visitante,
+        dia: p.dia, hora: p.hora, resultado: p.resultado || null, skynet: p.skynet, info: JSON.parse(p.skynet_info),
+      })),
+    });
   } catch (err) {
     next(err);
   }

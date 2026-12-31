@@ -68,7 +68,6 @@ async function jornada(temporada, numero) {
       competicion: clasificar(p.local, p.visitante, p.division),
       dia: limpiarDia(p.dia),
       hora: /^\d{1,2}:\d{2}$/.test(p.hora || '') ? p.hora : null,
-      votos: [p.porcentaje1, p.porcentajeX, p.porcentaje2],
     }))
     .sort((a, b) => a.posicion - b.posicion);
   if (partidos.length === 0) return null;

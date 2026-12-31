@@ -119,7 +119,7 @@ async function sincronizar() {
   // Skynet: aprende de lo escrutado y pronostica la jornada abierta. Si falla,
   // el resto de la sincronizacion sigue igual.
   try {
-    const estado = await skynet.aprenderDe(resultados);
+    const estado = await skynet.aprenderDe(resultados, (r) => losilla.probabilidades(r.codigo).catch(() => []));
     const abierta = reciente.cierre && Date.now() < reciente.cierre ? await buscarJornada(reciente) : null;
     if (abierta) {
       const probabilidades = await losilla.probabilidades(reciente.codigo).catch(() => []);
@@ -305,7 +305,7 @@ function marcarSync() {
 async function faltanDatos() {
   const fila = await db.get(
     `SELECT 1 AS si FROM partidos p JOIN jornadas j ON j.id = p.jornada_id
-     WHERE j.activa = 1 AND j.manual = 0 AND j.en_juego = 0 AND (p.hora IS NULL OR p.skynet IS NULL) LIMIT 1`
+     WHERE j.activa = 1 AND j.manual = 0 AND j.en_juego = 0 AND (p.hora IS NULL OR p.skynet IS NULL OR p.skynet_info IS NULL) LIMIT 1`
   );
   return !!fila;
 }

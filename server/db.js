@@ -133,6 +133,8 @@ const MIGRACIONES = [
   'ALTER TABLE partidos ADD COLUMN hora TEXT',
   // Pronostico de Skynet (ver server/skynet.js)
   'ALTER TABLE partidos ADD COLUMN skynet TEXT',
+  // Datos con los que Skynet explica su pronostico (JSON)
+  'ALTER TABLE partidos ADD COLUMN skynet_info TEXT',
   // Se guardaron los goles un rato y se descarto: se quita la columna
   'ALTER TABLE partidos DROP COLUMN marcador',
   // Evita crear dos veces la misma jornada si dos peticiones sincronizan a la vez
