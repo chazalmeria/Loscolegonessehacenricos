@@ -133,6 +133,9 @@ const MIGRACIONES = [
   'ALTER TABLE partidos ADD COLUMN hora TEXT',
   // Pronostico de Skynet (ver server/skynet.js)
   'ALTER TABLE partidos ADD COLUMN skynet TEXT',
+  // Cuando cierran las apuestas (milisegundos): desde entonces no se admiten
+  // pronosticos. Las jornadas creadas a mano no lo tienen.
+  'ALTER TABLE jornadas ADD COLUMN cierre INTEGER',
   // Datos con los que Skynet explica su pronostico (JSON)
   'ALTER TABLE partidos ADD COLUMN skynet_info TEXT',
   // Se guardaron los goles un rato y se descarto: se quita la columna

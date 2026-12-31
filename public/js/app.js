@@ -798,6 +798,14 @@
     }
   }
 
+  // "sábado 2 de enero a las 13:00" (hora de Madrid)
+  function textoCierre(ms) {
+    const fecha = new Date(Number(ms));
+    const zona = { timeZone: 'Europe/Madrid' };
+    const dia = fecha.toLocaleDateString('es-ES', { ...zona, weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '');
+    return `${dia} a las ${fecha.toLocaleTimeString('es-ES', { ...zona, hour: '2-digit', minute: '2-digit' })}`;
+  }
+
   // Titulo en HTML: "Jornada 9 (2026/27)" o, si se creo a mano, "<titulo> (a mano)"
   function tituloJornada(j) {
     return j.manual
@@ -811,12 +819,13 @@
 
     // Jornada en juego: ya salio la siguiente, asi que solo se ve lo que puso
     // cada uno, los resultados y los premios. Pasa sola al Historial al terminar.
-    if (jornada.en_juego) {
+    // Igual si ya ha pasado la hora de cierre, aunque no haya salido la siguiente.
+    if (jornada.en_juego || jornada.cerrada) {
       return `
         <section class="jornada-bloque jornada-bloque-en-juego" data-jornada-id="${jornada.id}">
           <div class="tab-header-row">
-            <h3 class="jornada-bloque-titulo">${tituloJornada(jornada)} <span class="etiqueta-en-juego">En juego</span></h3>
-            <button type="button" class="btn btn-ghost btn-small" data-accion="archivar">Añadir al histórico</button>
+            <h3 class="jornada-bloque-titulo">${tituloJornada(jornada)} <span class="etiqueta-en-juego">${jornada.en_juego ? 'En juego' : 'Cerrada'}</span></h3>
+            ${jornada.en_juego ? '<button type="button" class="btn btn-ghost btn-small" data-accion="archivar">Añadir al histórico</button>' : ''}
           </div>
           <p class="resultados-todos-hint">Ya no se pueden cambiar los pronósticos. Pasará sola al Historial cuando estén todos los resultados y los premios.</p>
           ${htmlResultadosDeTodos(jornada, partidos, usuariosJornada)}
@@ -864,6 +873,7 @@
           <h3 class="jornada-bloque-titulo">${tituloJornada(jornada)}</h3>
           ${jornada.manual ? '<button type="button" class="btn btn-ghost btn-small" data-accion="archivar">Añadir al histórico</button>' : ''}
         </div>
+        ${jornada.cierre ? `<p class="resultados-todos-hint">Puedes cambiar tus pronósticos hasta el <strong>${escapeHtml(textoCierre(jornada.cierre))}</strong>. Después se cierran.</p>` : ''}
         <table class="jornada-tabla">
           <thead>
             <tr><th>#</th><th>Partido</th>${conHorario ? '<th>Día</th>' : ''}<th>1</th><th>X</th><th>2</th></tr>
@@ -1087,6 +1097,7 @@
       }
     } catch (err) {
       alert(err.message);
+      if (/cerrados/.test(err.message)) await cargarJornada();
     }
   }
 

@@ -116,6 +116,11 @@ async function sincronizar() {
     if (r.premios.length) resumen.premiosActualizados += await premios.guardarPremiosApi(jornada.id, r.premios);
   }
 
+  // Hora de cierre de la jornada abierta (se actualiza si Losilla la cambia)
+  if (reciente.cierre) {
+    await db.run('UPDATE jornadas SET cierre = ? WHERE draw_id = ? AND cierre IS NOT ?', [reciente.cierre, reciente.drawId, reciente.cierre]);
+  }
+
   // Skynet: aprende de lo escrutado y pronostica la jornada abierta. Si falla,
   // el resto de la sincronizacion sigue igual.
   try {
@@ -304,7 +309,7 @@ function marcarSync() {
 async function faltanDatos() {
   const fila = await db.get(
     `SELECT 1 AS si FROM partidos p JOIN jornadas j ON j.id = p.jornada_id
-     WHERE j.activa = 1 AND j.manual = 0 AND j.en_juego = 0 AND (p.hora IS NULL OR p.skynet IS NULL OR p.skynet_info IS NULL) LIMIT 1`
+     WHERE j.activa = 1 AND j.manual = 0 AND j.en_juego = 0 AND (j.cierre IS NULL OR p.hora IS NULL OR p.skynet IS NULL OR p.skynet_info IS NULL) LIMIT 1`
   );
   return !!fila;
 }

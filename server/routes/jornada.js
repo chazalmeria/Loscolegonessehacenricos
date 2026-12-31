@@ -6,6 +6,9 @@ const { requireAuth, USERS } = require('../auth');
 
 const router = express.Router();
 
+// Ya no se puede apostar: los pronosticos quedan como esten
+const estaCerrada = (jornada) => !!jornada.cierre && Date.now() >= Number(jornada.cierre);
+
 // Jornadas abiertas (activa = 1): las creadas a mano primero (mas nueva
 // arriba) y despues las de la API por fecha, de la mas antigua a la mas nueva,
 // para que la que se esta jugando (en juego) quede encima de la siguiente
@@ -62,7 +65,7 @@ router.get('/current', requireAuth, async (req, res, next) => {
       const partidos = await getPartidos(jornada.id);
       const prediccionesDeTodos = await getPrediccionesDeTodos(jornada.id);
       jornadas.push({
-        jornada: { ...jornada, manual: !!jornada.manual, en_juego: !!jornada.en_juego },
+        jornada: { ...jornada, manual: !!jornada.manual, en_juego: !!jornada.en_juego, cerrada: estaCerrada(jornada) },
         partidos: partidos.map((p) => {
           const predicciones = prediccionesDeTodos[p.id] || {};
           // El pronostico de Skynet no se manda: se pide aparte al descubrirlo
@@ -319,10 +322,13 @@ router.post('/predicciones', requireAuth, async (req, res, next) => {
     }
 
     // Una jornada en juego ya no admite pronosticos (salio la siguiente)
-    const jornada = await db.get('SELECT id FROM jornadas WHERE id = ? AND activa = 1 AND en_juego = 0', [
+    const jornada = await db.get('SELECT id, cierre FROM jornadas WHERE id = ? AND activa = 1 AND en_juego = 0', [
       Number(jornadaId),
     ]);
     if (!jornada) return res.status(400).json({ error: 'Esa jornada ya no está abierta' });
+    if (estaCerrada(jornada)) {
+      return res.status(400).json({ error: 'Los pronósticos de esta jornada ya están cerrados. No se han guardado los cambios.' });
+    }
 
     const partidos = await getPartidos(jornada.id);
     const partidoIds = new Set(partidos.map((p) => p.id));
