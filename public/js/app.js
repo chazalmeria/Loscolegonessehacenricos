@@ -1856,7 +1856,7 @@
     }).join('');
 
     cont.innerHTML = `
-      <p class="resultados-todos-hint">Sobre las ${jornadas.length} jornada${jornadas.length === 1 ? '' : 's'} del Historial, solo los 14 partidos (el Pleno al 15 no cuenta). El % es sobre los partidos con resultado en los que hubo pronóstico. Con menos de ${POCOS_DATOS} pronósticos se marca "pocos datos".</p>
+      <p class="resultados-todos-hint">Sobre ${textoJornadasJugadas(jornadas)}, solo los 14 partidos (el Pleno al 15 no cuenta). El % es sobre los partidos con resultado en los que hubo pronóstico. Con menos de ${POCOS_DATOS} pronósticos se marca "pocos datos".</p>
       ${filtros}
       ${tiles}
       <section class="stats-seccion">
@@ -2137,6 +2137,12 @@
     return conPosiciones(filas, (f) => f.total);
   }
 
+  // "las 22 jornadas jugadas": las del Historial que relleno alguien
+  function textoJornadasJugadas(jornadas) {
+    const n = jornadas.filter((j) => j.partidos.some((p) => Object.values(p.predicciones || {}).some(Boolean))).length;
+    return n === 1 ? 'la jornada jugada' : `las ${n} jornadas jugadas`;
+  }
+
   function pintarRanking() {
     $$('#rankings-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.ranking === rankingActivo));
     const cont = $('#rankings-contenido');
@@ -2147,7 +2153,7 @@
       cont.innerHTML = '<div class="empty-state"><p>Todavía no hay jornadas en el Historial.</p></div>';
       return;
     }
-    const nJornadas = `${jornadas.length} jornada${jornadas.length === 1 ? '' : 's'} del Historial`;
+    const nJornadas = textoJornadasJugadas(jornadas);
 
     if (rankingActivo === 'aciertos') {
       const ranking = rankingAciertos(usuarios, jornadas);
@@ -2164,7 +2170,7 @@
         </tr>
       `).join('');
       cont.innerHTML = `
-        <p class="resultados-todos-hint">Resultados acertados en las ${nJornadas} (los 14 partidos; el Pleno al 15 no cuenta). El % es sobre los partidos con resultado en los que puso pronóstico.</p>
+        <p class="resultados-todos-hint">Resultados acertados en ${nJornadas} (los 14 partidos; el Pleno al 15 no cuenta). El % es sobre los partidos con resultado en los que puso pronóstico.</p>
         <div class="resultados-todos-tabla-scroll ranking-wrap">
           <table class="resultados-todos-tabla ranking-tabla">
             <thead><tr><th>#</th><th>Usuario</th><th>Aciertos</th><th>% acierto</th><th>Jornadas</th></tr></thead>
@@ -2188,7 +2194,7 @@
     `).join('');
     cont.innerHTML = `
       ${totalGanado === 0 ? '<div class="ranking-paquetes">Sois unos paquetes</div>' : ''}
-      <p class="resultados-todos-hint">Premios acumulados de cada columna en las ${nJornadas}.${hayPendientes ? ' Hay premios conseguidos cuyo importe aún no se conoce: se sumarán cuando estén.' : ''}</p>
+      <p class="resultados-todos-hint">Premios acumulados de cada columna en ${nJornadas}.${hayPendientes ? ' Hay premios conseguidos cuyo importe aún no se conoce: se sumarán cuando estén.' : ''}</p>
       <div class="resultados-todos-tabla-scroll ranking-wrap">
         <table class="resultados-todos-tabla ranking-tabla">
           <thead><tr><th>#</th><th>Usuario</th><th>Premios</th><th>Jornadas con premio</th></tr></thead>
